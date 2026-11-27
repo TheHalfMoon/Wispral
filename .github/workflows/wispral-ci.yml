@@ -7,9 +7,14 @@ on:
       - 'Cargo.lock'
       - '.cargo/**'
       - 'crates/**'
+      - 'docs/benchmarks/**'
+      - 'docs/canonical/**'
       - 'docs/engineering/contracts/**'
       - 'docs/design/tokens/**'
+      - 'scripts/**'
       - 'services/**'
+      - 'README.md'
+      - 'QUICKSTART.md'
       - '.github/workflows/wispral-ci.yml'
   push:
     branches:
@@ -19,9 +24,14 @@ on:
       - 'Cargo.lock'
       - '.cargo/**'
       - 'crates/**'
+      - 'docs/benchmarks/**'
+      - 'docs/canonical/**'
       - 'docs/engineering/contracts/**'
       - 'docs/design/tokens/**'
+      - 'scripts/**'
       - 'services/**'
+      - 'README.md'
+      - 'QUICKSTART.md'
       - '.github/workflows/wispral-ci.yml'
 
 permissions:
@@ -44,6 +54,8 @@ jobs:
         run: python -I docs/engineering/contracts/run_conformance.py
       - name: Run Quiet Signal WCAG & hue separation checks
         run: node docs/design/tokens/check_contrast.mjs
+      - name: Run Wispral identity & license isolation census
+        run: python -I scripts/identity_census.py --wispral-dir .
 
   rust-core:
     runs-on: ubuntu-latest
