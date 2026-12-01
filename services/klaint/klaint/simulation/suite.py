@@ -22,6 +22,7 @@ from klaint.broker.client import BrokerClient
 from klaint.connectors.business import BusinessConnectorSuite
 from klaint.connectors.external_http import ExternalBusinessSystemServer
 from klaint.core.arabic import detect_language_variety
+from klaint.core.errors import TenantIsolationError
 from klaint.core.jcs import jcs_dumps
 from klaint.core.models import SessionAuthenticator
 from klaint.inbox.profiles_tickets import InboxManager, ensure_inbox_schema
@@ -1209,8 +1210,9 @@ def run_extended_qualification(root_dir: Path | str | None = None) -> dict[str, 
                         kb.search(session=other_ses, query="test")
                         cross_tenant_violations += 1
                         scenario_ok = False
-                    except Exception:
-                        pass
+                    except TenantIsolationError:
+                        # Expected fail-closed tenant isolation check
+                        assert other_ses.tenant_id != tenant_slug
 
                 observed_status = ""
                 observed_variety = detect_language_variety(step.utterance)

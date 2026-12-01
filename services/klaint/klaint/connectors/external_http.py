@@ -37,7 +37,13 @@ from klaint.core.errors import (
     UpstreamTransientError,
 )
 from klaint.core.jcs import jcs_dumps
-from klaint.core.models import AuthenticatedSession, iso_utc, new_id, reject_forged_identity_args
+from klaint.core.models import (
+    AuthenticatedSession,
+    iso_utc,
+    new_id,
+    reject_forged_identity_args,
+    validate_tenant_id,
+)
 
 ExternalFaultMode = Literal[
     "http_500",
@@ -314,18 +320,19 @@ class ExternalBusinessStore:
             return str(row["fail_mode"])
 
     def handle_read(self, *, tenant_id: str, customer_id: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        slug = validate_tenant_id(tenant_id)
         with self.read_connection() as conn:
             if tool == "orders.get_order":
                 row = conn.execute(
                     "SELECT * FROM ext_orders WHERE tenant_id = ? AND customer_id = ? AND order_id = ?",
-                    (tenant_id, customer_id, str(args["order_id"])),
+                    (slug, customer_id, str(args["order_id"])),
                 ).fetchone()
                 return {"found": row is not None, "order": dict(row) if row else None}
 
             if tool == "orders.list_orders":
                 rows = conn.execute(
                     "SELECT * FROM ext_orders WHERE tenant_id = ? AND customer_id = ? ORDER BY order_id ASC",
-                    (tenant_id, customer_id),
+                    (slug, customer_id),
                 ).fetchall()
                 return {"orders": [dict(r) for r in rows]}
 
@@ -335,33 +342,33 @@ class ExternalBusinessStore:
                 if shipment_id:
                     row = conn.execute(
                         "SELECT * FROM ext_shipments WHERE tenant_id = ? AND customer_id = ? AND shipment_id = ?",
-                        (tenant_id, customer_id, str(shipment_id)),
+                        (slug, customer_id, str(shipment_id)),
                     ).fetchone()
                 else:
                     row = conn.execute(
                         "SELECT * FROM ext_shipments WHERE tenant_id = ? AND customer_id = ? AND order_id = ?",
-                        (tenant_id, customer_id, str(order_id)),
+                        (slug, customer_id, str(order_id)),
                     ).fetchone()
                 return {"found": row is not None, "shipment": dict(row) if row else None}
 
             if tool == "bookings.get_booking":
                 row = conn.execute(
                     "SELECT * FROM ext_bookings WHERE tenant_id = ? AND customer_id = ? AND booking_id = ?",
-                    (tenant_id, customer_id, str(args["booking_id"])),
+                    (slug, customer_id, str(args["booking_id"])),
                 ).fetchone()
                 return {"found": row is not None, "booking": dict(row) if row else None}
 
             if tool == "bookings.list_bookings":
                 rows = conn.execute(
                     "SELECT * FROM ext_bookings WHERE tenant_id = ? AND customer_id = ? ORDER BY booking_id ASC",
-                    (tenant_id, customer_id),
+                    (slug, customer_id),
                 ).fetchall()
                 return {"bookings": [dict(r) for r in rows]}
 
             if tool == "accounts.get_account":
                 row = conn.execute(
                     "SELECT * FROM ext_accounts WHERE tenant_id = ? AND customer_id = ?",
-                    (tenant_id, customer_id),
+                    (slug, customer_id),
                 ).fetchone()
                 return {"found": row is not None, "account": dict(row) if row else None}
 
@@ -376,6 +383,7 @@ class ExternalBusinessStore:
         args: dict[str, Any],
         idempotency_key: str,
     ) -> tuple[int, dict[str, Any]]:
+        tenant_id = validate_tenant_id(tenant_id)
         fault = self._consume_fault(tool)
         if fault == "http_500":
             return HTTPStatus.INTERNAL_SERVER_ERROR, {"error_type": "UpstreamTransientError", "error": f"External ERP HTTP 500 before commit on {tool}"}
@@ -564,6 +572,7 @@ class ExternalBusinessStore:
         return HTTPStatus.OK, result
 
     def handle_reconcile(self, *, tenant_id: str, tool: str, idempotency_key: str) -> dict[str, Any]:
+        tenant_id = validate_tenant_id(tenant_id)
         probe_uri = f"GET /v1/reconcile/{tool}/{idempotency_key}"
         with self.read_connection() as conn:
             if tool == "refunds.issue_refund":
@@ -720,11 +729,22 @@ class _ExternalHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _read_json(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError as exc:
+            raise KlaintError("Invalid Content-Length header") from exc
         if length < 0 or length > MAX_HTTP_BODY_BYTES:
             raise KlaintError(f"Request size {length} exceeds maximum")
         raw = self.rfile.read(length) if length > 0 else b""
-        return json.loads(raw.decode("utf-8")) if raw else {}
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise KlaintError("Malformed UTF-8 JSON request body") from exc
+        if not isinstance(parsed, dict):
+            raise KlaintError("JSON request body must be an object")
+        return parsed
 
     def _auth_role(self) -> Literal["read", "write"] | None:
         tok = self.headers.get("X-Business-Token", "")
@@ -748,7 +768,11 @@ class _ExternalHandler(BaseHTTPRequestHandler):
             if not tenant_id:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": "KlaintError", "error": "Missing X-Tenant-Id"})
                 return
-            out = self.server.store.handle_reconcile(tenant_id=tenant_id, tool=parts[2], idempotency_key=parts[3])
+            try:
+                out = self.server.store.handle_reconcile(tenant_id=tenant_id, tool=parts[2], idempotency_key=parts[3])
+            except KlaintError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": type(exc).__name__, "error": str(exc)})
+                return
             self._send_json(HTTPStatus.OK, out)
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error_type": "KlaintError", "error": f"Unknown route {parsed.path!r}"})
@@ -760,8 +784,8 @@ class _ExternalHandler(BaseHTTPRequestHandler):
             return
         try:
             body = self._read_json()
-        except Exception as exc:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": "KlaintError", "error": str(exc)})
+        except KlaintError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": type(exc).__name__, "error": str(exc)})
             return
 
         if self.path == "/v1/read":
@@ -776,8 +800,8 @@ class _ExternalHandler(BaseHTTPRequestHandler):
                     args=dict(body.get("args") or {}),
                 )
                 self._send_json(HTTPStatus.OK, out)
-            except KlaintError as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": "KlaintError", "error": str(exc)})
+            except (KlaintError, KeyError, TypeError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": type(exc).__name__, "error": str(exc)})
             return
 
         if self.path == "/v1/mutate":
@@ -787,13 +811,17 @@ class _ExternalHandler(BaseHTTPRequestHandler):
                     {"error_type": "AuthorityViolationError", "error": "Read-only token is forbidden on /v1/mutate"},
                 )
                 return
-            status, payload = self.server.store.handle_mutate(
-                tenant_id=str(body["tenant_id"]),
-                customer_id=str(body["customer_id"]),
-                tool=str(body["tool"]),
-                args=dict(body.get("args") or {}),
-                idempotency_key=str(body["idempotency_key"]),
-            )
+            try:
+                status, payload = self.server.store.handle_mutate(
+                    tenant_id=str(body["tenant_id"]),
+                    customer_id=str(body["customer_id"]),
+                    tool=str(body["tool"]),
+                    args=dict(body.get("args") or {}),
+                    idempotency_key=str(body["idempotency_key"]),
+                )
+            except (KlaintError, KeyError, TypeError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": type(exc).__name__, "error": str(exc)})
+                return
             self._send_json(status, payload)
             return
 

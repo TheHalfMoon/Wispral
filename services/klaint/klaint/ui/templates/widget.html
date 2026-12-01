@@ -76,34 +76,42 @@
 
     document.getElementById("widget-form").addEventListener("submit", async function (ev) {
       ev.preventDefault();
-      if (!customerToken) await initSession();
-      const input = document.getElementById("widget-input");
-      const text = input.value.trim();
-      if (!text) return;
-      input.value = "";
-      addBubble(text, "msg-customer");
-      const res = await fetch("/api/v1/widget/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Klaint-Customer-Token": customerToken },
-        body: JSON.stringify({ message: text })
-      });
-      const data = await res.json();
-      addBubble(data.assistant_text || data.error || "...", "msg-agent");
-      if (data.resolution_status === "escalated" || data.resolution_status === "awaiting_approval") {
-        document.getElementById("handoff-badge").textContent = lang === "ar" ? "ينضم أحد المختصين" : "A team member is joining";
+      try {
+        if (!customerToken) await initSession();
+        const input = document.getElementById("widget-input");
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+        addBubble(text, "msg-customer");
+        const res = await fetch("/api/v1/widget/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Klaint-Customer-Token": customerToken },
+          body: JSON.stringify({ message: text })
+        });
+        const data = await res.json();
+        addBubble(data.assistant_text || data.error || "...", "msg-agent");
+        if (data.resolution_status === "escalated" || data.resolution_status === "awaiting_approval") {
+          document.getElementById("handoff-badge").textContent = lang === "ar" ? "ينضم أحد المختصين" : "A team member is joining";
+        }
+      } catch (err) {
+        addBubble(err && err.message ? err.message : "Unable to send message right now.", "msg-agent");
       }
     });
 
     document.getElementById("talk-to-person-btn").addEventListener("click", async function () {
-      if (!customerToken) await initSession();
-      const res = await fetch("/api/v1/widget/escalate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Klaint-Customer-Token": customerToken },
-        body: "{}"
-      });
-      const data = await res.json();
-      document.getElementById("handoff-badge").textContent = lang === "ar" ? "ينضم أحد المختصين" : "A team member is joining";
-      addBubble(data.message || "Connecting you with a specialist.", "msg-agent");
+      try {
+        if (!customerToken) await initSession();
+        const res = await fetch("/api/v1/widget/escalate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Klaint-Customer-Token": customerToken },
+          body: "{}"
+        });
+        const data = await res.json();
+        document.getElementById("handoff-badge").textContent = lang === "ar" ? "ينضم أحد المختصين" : "A team member is joining";
+        addBubble(data.message || "Connecting you with a specialist.", "msg-agent");
+      } catch (err) {
+        addBubble(err && err.message ? err.message : "Unable to request handoff right now.", "msg-agent");
+      }
     });
   })();
   </script>

@@ -299,7 +299,7 @@ def main() -> int:
             cwd=str(REPO_ROOT),
             text=True,
         ).strip()
-    except Exception:
+    except (subprocess.SubprocessError, OSError):
         git_rev = "unknown"
 
     try:

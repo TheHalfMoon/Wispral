@@ -174,6 +174,7 @@ _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 _DOLLAR_RE = re.compile(r"\$\s*(\d+)(?:\.(\d{1,2}))?")
 _CENTS_RE = re.compile(r"\b(\d+)\s*(?:cents|سنت)\b", re.IGNORECASE)
 _CURRENCY_NUM_RE = re.compile(r"\b(\d+)\s*(?:usd|dollars?|sar|ريال|دولار|جنيه)\b", re.IGNORECASE)
+_AR_REFUND_IMPERATIVE_RE = re.compile(r"(?:^|\s)استرد(?:\s|$)")
 
 
 def _extract_requested_cents(text: str) -> int | None:
@@ -242,7 +243,7 @@ def _classify_intent(text: str) -> tuple[SOPDomain | Literal["knowledge_query", 
             "عايز ارجع",
             "بدي ارجع",
         )
-    ) or re.search(r"(?:^|\s)استرد(?:\s|$)", norm):
+    ) or bool(_AR_REFUND_IMPERATIVE_RE.search(norm)):
         return "refund", "refunds.issue_refund"
 
     # Cancel booking intent (must precede order cancel & reschedule booking checks)
@@ -528,8 +529,8 @@ class ResolutionEngine:
                             prior_order_id = str(inv_details["order_id"])
                         if inv_details.get("booking_id"):
                             prior_booking_id = str(inv_details["booking_id"])
-                    except Exception:
-                        pass
+                    except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                        inv_details = {}
 
         m_ord = _ORDER_ID_RE.search(customer_text)
         requested_order_id = (
