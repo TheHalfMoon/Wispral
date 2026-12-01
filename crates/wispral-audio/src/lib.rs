@@ -491,6 +491,150 @@ pub fn decode_wav_pcm16_bounded(
     Ok((mono, sample_rate))
 }
 
+/// Objective DSP audio quality and SNR summary for captured or synthesized speech.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AudioQualityMetrics {
+    pub duration_ms: u64,
+    pub sample_rate_hz: u32,
+    pub rms_dbfs: f32,
+    pub peak_dbfs: f32,
+    pub clipping_ratio: f32,
+    pub estimated_snr_db: f32,
+    pub speech_activity_ratio: f32,
+}
+
+fn frame_rms_values(samples: &[f32], sample_rate_hz: u32) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let frame_len = ((sample_rate_hz.max(8000) as usize * 20) / 1000).max(1);
+    samples
+        .chunks(frame_len)
+        .map(|chunk| {
+            let sum_sq: f64 = chunk.iter().map(|&s| (s as f64) * (s as f64)).sum();
+            (sum_sq / chunk.len() as f64).sqrt() as f32
+        })
+        .collect()
+}
+
+/// Computes RMS/peak dBFS, clipping ratio, speech activity ratio, and 90th/10th percentile SNR estimate.
+pub fn analyze_audio_quality(samples: &[f32], sample_rate_hz: u32) -> AudioQualityMetrics {
+    if samples.is_empty() {
+        return AudioQualityMetrics {
+            duration_ms: 0,
+            sample_rate_hz,
+            rms_dbfs: -120.0,
+            peak_dbfs: -120.0,
+            clipping_ratio: 0.0,
+            estimated_snr_db: 0.0,
+            speech_activity_ratio: 0.0,
+        };
+    }
+
+    let duration_ms = ((samples.len() as u64) * 1000) / sample_rate_hz.max(1) as u64;
+    let sum_sq: f64 = samples.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
+    let peak = samples.iter().fold(0.0f32, |acc, &s| acc.max(s.abs()));
+    let clipped = samples.iter().filter(|&&s| s.abs() >= 0.999).count();
+
+    let mut frame_rms = frame_rms_values(samples, sample_rate_hz);
+    let total_frames = frame_rms.len().max(1);
+    let mut sorted = frame_rms.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let p10_idx = (sorted.len() * 10 / 100).min(sorted.len() - 1);
+    let p90_idx = (sorted.len() * 90 / 100).min(sorted.len() - 1);
+    let noise_floor = sorted[p10_idx].max(1e-5);
+    let speech_level = sorted[p90_idx].max(noise_floor);
+    let active_threshold = (noise_floor * 2.5).max(0.015);
+    let active_frames = frame_rms
+        .drain(..)
+        .filter(|&v| v >= active_threshold)
+        .count();
+
+    AudioQualityMetrics {
+        duration_ms,
+        sample_rate_hz,
+        rms_dbfs: 20.0 * rms.max(1e-6).log10(),
+        peak_dbfs: 20.0 * peak.max(1e-6).log10(),
+        clipping_ratio: clipped as f32 / samples.len() as f32,
+        estimated_snr_db: 20.0 * (speech_level / noise_floor).log10(),
+        speech_activity_ratio: active_frames as f32 / total_frames as f32,
+    }
+}
+
+/// Injects deterministic Gaussian noise scaled to `target_snr_db` relative to signal RMS.
+pub fn apply_additive_noise_snr(samples: &[f32], target_snr_db: f32, seed: u64) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let sum_sq: f64 = samples.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    let sig_rms = (sum_sq / samples.len() as f64).sqrt();
+    if sig_rms <= 1e-6 {
+        return samples.iter().map(|&s| s.clamp(-1.0, 1.0)).collect();
+    }
+    let noise_rms = sig_rms / 10.0f64.powf(target_snr_db as f64 / 20.0);
+
+    let mut state = seed ^ 0x9E37_79B9_7F4A_7C15;
+    if state == 0 {
+        state = 0x9E37_79B9_7F4A_7C15;
+    }
+    let mut next_u01 = || -> f64 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let bits = (state >> 11) | 1;
+        (bits as f64) / ((1u64 << 53) as f64)
+    };
+
+    let mut out = Vec::with_capacity(samples.len());
+    let mut i = 0usize;
+    while i < samples.len() {
+        let u1 = next_u01().clamp(1e-12, 1.0 - 1e-12);
+        let u2 = next_u01();
+        let r = (-2.0 * u1.ln()).sqrt();
+        let theta = 2.0 * std::f64::consts::PI * u2;
+        let z0 = (r * theta.cos() * noise_rms) as f32;
+        out.push((samples[i] + z0).clamp(-1.0, 1.0));
+        if i + 1 < samples.len() {
+            let z1 = (r * theta.sin() * noise_rms) as f32;
+            out.push((samples[i + 1] + z1).clamp(-1.0, 1.0));
+        }
+        i += 2;
+    }
+    out
+}
+
+/// Applies 80 Hz DC/rumble high-pass filtering and soft frame-level stationary noise expansion.
+pub fn suppress_stationary_noise(samples: &[f32], sample_rate_hz: u32) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let mut out = samples.to_vec();
+    let mut hpf = BiquadHighPass::new(sample_rate_hz, 80.0);
+    hpf.process_in_place(&mut out);
+
+    let frame_len = ((sample_rate_hz.max(8000) as usize * 20) / 1000).max(1);
+    let mut rms_list = frame_rms_values(&out, sample_rate_hz);
+    let mut sorted = rms_list.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let p15_idx = (sorted.len() * 15 / 100).min(sorted.len() - 1);
+    let noise_floor = sorted[p15_idx].max(1e-5);
+    let knee = noise_floor * 2.2;
+
+    for (chunk, frame_rms) in out.chunks_mut(frame_len).zip(rms_list.drain(..)) {
+        let gain = if frame_rms <= knee {
+            let ratio = (frame_rms / knee).clamp(0.0, 1.0);
+            0.22 + 0.78 * ratio * ratio
+        } else {
+            1.0
+        };
+        for s in chunk {
+            *s = (*s * gain).clamp(-1.0, 1.0);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,5 +682,32 @@ mod tests {
                 silence_ms: 60
             }
         );
+    }
+
+    #[test]
+    fn audio_quality_noise_injection_and_suppression() {
+        let sr = 16000u32;
+        let mut signal = vec![0.0f32; sr as usize]; // 500 ms silence/noisebed + 500 ms tone
+        for (i, sample) in signal.iter_mut().enumerate().skip(8000) {
+            *sample = 0.4 * (2.0 * PI * 330.0 * (i as f32) / sr as f32).sin();
+        }
+        let clean = analyze_audio_quality(&signal, sr);
+        assert_eq!(clean.duration_ms, 1000);
+        assert_eq!(clean.clipping_ratio, 0.0);
+        assert!(clean.estimated_snr_db > 20.0);
+        assert!(clean.speech_activity_ratio > 0.3);
+
+        let noisy = apply_additive_noise_snr(&signal, 10.0, 42);
+        let noisy_alt = apply_additive_noise_snr(&signal, 10.0, 43);
+        assert_ne!(noisy, noisy_alt);
+        let noisy_metrics = analyze_audio_quality(&noisy, sr);
+        assert!(noisy_metrics.estimated_snr_db < clean.estimated_snr_db);
+
+        let denoised = suppress_stationary_noise(&noisy, sr);
+        let noise_rms_before: f32 =
+            (noisy[..6400].iter().map(|s| s * s).sum::<f32>() / 6400.0).sqrt();
+        let noise_rms_after: f32 =
+            (denoised[..6400].iter().map(|s| s * s).sum::<f32>() / 6400.0).sqrt();
+        assert!(noise_rms_after < noise_rms_before);
     }
 }

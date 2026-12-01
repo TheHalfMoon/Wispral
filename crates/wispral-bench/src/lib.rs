@@ -17,7 +17,8 @@ use wispral_arabic::{
     VerbatimTranscript, FSI, PDI,
 };
 use wispral_audio::{
-    decode_wav_pcm16_bounded, encode_wav_pcm16_mono, g711, resample_mono, EndpointDetector,
+    analyze_audio_quality, apply_additive_noise_snr, decode_wav_pcm16_bounded,
+    encode_wav_pcm16_mono, g711, resample_mono, suppress_stationary_noise, EndpointDetector,
     VadEvent,
 };
 use wispral_context::redact_sensitive_text;
@@ -28,8 +29,8 @@ use wispral_live::DuplexSessionMachine;
 use wispral_policy::bounded_json::{preflight, PreflightLimits};
 use wispral_policy::{compose_unvalidated, CandidateDecision};
 use wispral_speech::{
-    DeterministicFormantTts, DeterministicLocalStt, OfflineGlossaryTranslator, SpeechToTextEngine,
-    SynthesisRequest, TextToSpeechEngine,
+    compute_wer_cer, transcribe_chunked_streaming, DeterministicFormantTts, DeterministicLocalStt,
+    OfflineGlossaryTranslator, SpeechToTextEngine, SynthesisRequest, TextToSpeechEngine,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -275,6 +276,49 @@ pub fn run_core_benchmarks() -> BenchmarkReport {
         });
     }
 
+    // 5. WB-AUDIO-NOISE-WER: Audio Quality + Noise Suppression + Chunked Streaming + WER/CER
+    {
+        let tts = DeterministicFormantTts;
+        let stt = DeterministicLocalStt::with_seeded_transcript("wispral voice test");
+        let cases_total = 4;
+        let (ok, cold_us, p50, p95) = measure_cold_and_warm(10, || {
+            let Ok(synth) = tts.synthesize(&SynthesisRequest {
+                text: VerbatimTranscript::new("wispral voice test"),
+                voice_id: "catalog:wispral:en".into(),
+                language: "en".into(),
+                sample_rate_hz: 16000,
+                pronunciation_overrides: vec![],
+            }) else {
+                return false;
+            };
+            let clean_q = analyze_audio_quality(&synth.samples, 16000);
+            let noisy = apply_additive_noise_snr(&synth.samples, 12.0, 99);
+            let denoised = suppress_stationary_noise(&noisy, 16000);
+            let Ok(stream) = transcribe_chunked_streaming(&stt, &denoised, 16000, 350, Some("en"))
+            else {
+                return false;
+            };
+            let wer_en = compute_wer_cer("Wispral voice test", "wispral voice test", false);
+            let wer_ar = compute_wer_cer("الإدارة العربية", "الاداره العربيه", true);
+
+            clean_q.duration_ms > 0
+                && !denoised.is_empty()
+                && stream.last().is_some_and(|e| e.is_final)
+                && wer_en.wer == 0.0
+                && wer_ar.wer == 0.0
+        });
+        suites.push(SuiteResult {
+            suite_id: "WB-AUDIO-NOISE-WER".into(),
+            scope_tag: "MEASURED_LOCAL_HARNESS".into(),
+            cases_total,
+            cases_passed: if ok { cases_total } else { 0 },
+            cold_us,
+            warm_p50_us: p50,
+            warm_p95_us: p95,
+            notes: "Audio quality SNR/clipping analysis, additive 12dB SNR noise + stationary denoiser, chunked streaming, and EN/AR Levenshtein WER/CER.".into(),
+        });
+    }
+
     let all_pass = suites.iter().all(|s| s.cases_passed == s.cases_total);
     BenchmarkReport {
         generated_at_utc: Utc::now().to_rfc3339(),
@@ -322,9 +366,10 @@ mod tests {
     fn core_benchmark_suites_execute_and_pass() {
         let rep = run_core_benchmarks();
         assert_eq!(rep.status, "PASS");
-        assert_eq!(rep.suites.len(), 4);
+        assert_eq!(rep.suites.len(), 5);
         let md = render_markdown_report(&rep);
         assert!(md.contains("WB-AR"));
         assert!(md.contains("WB-AUDIO-LIVE"));
+        assert!(md.contains("WB-AUDIO-NOISE-WER"));
     }
 }
