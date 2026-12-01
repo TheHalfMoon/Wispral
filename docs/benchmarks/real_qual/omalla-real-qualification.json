@@ -1,0 +1,331 @@
+{
+  "schema_version": "wispral.omalla_real_qualification.v1",
+  "generated_at_utc": "2026-12-01T21:49:00.009079+00:00",
+  "environment": {
+    "os": "Windows",
+    "architecture": "AMD64",
+    "node_runtime": "node-24",
+    "compute_backend": "cpu-only (zero-cost local inference)",
+    "stt_engine": "FasterWhisperStt (faster-whisper tiny int8 local_files_only=True)",
+    "tts_engine_en": "PiperTts (en_US-lessac-medium.onnx)",
+    "tts_engine_ar": "PiperTts (ar_JO-kareem-medium.onnx)",
+    "evaluator_asr": "faster-whisper base int8 + jiwer"
+  },
+  "voice_to_voice_ws": {
+    "en": {
+      "caller_prompt": "What are your opening hours?",
+      "caller_stt_hypothesis": "What are your opening hours?",
+      "assistant_reply": "We are open Monday to Friday, nine in the morning to five in the afternoon.",
+      "barge_in_halt_status": "observed_audio_halt",
+      "barge_in_halt_ms": 1.76,
+      "received_reply_audio_bytes": 126080,
+      "received_reply_frames": 197,
+      "telemetry": {
+        "turnId": "tlm_b677ea03dc514030b77bfbf3",
+        "turnEpoch": 2,
+        "t0SpeechEndMs": 8015.23,
+        "t1BargeInOnsetMs": 6598.04,
+        "t2AudioHaltMs": 6599.8,
+        "t2HaltStatus": "observed_audio_halt",
+        "t3PartialSttMs": 8016.24,
+        "t4FinalSttMs": 9854.08,
+        "t5FirstTokenMs": 9856.71,
+        "t6FirstAudioFrameMs": 12031.13,
+        "deltasMs": {
+          "bargeInHaltMs": 1.76,
+          "sttFinalMs": 1838.85,
+          "llmFirstTokenMs": 2.63,
+          "ttsFirstFrameFromSpeechEndMs": 4015.9
+        }
+      },
+      "tts_round_trip_intelligibility": {
+        "reference_text": "We are open Monday to Friday, nine in the morning to five in the afternoon.",
+        "round_trip_hypothesis": "We are open Monday to Friday, 9 in the morning to 5 in the afternoon.",
+        "wer": 0.1333,
+        "cer": 0.1096,
+        "sample_rate_hz": 16000,
+        "duration_s": 3.94,
+        "rms": 0.1477,
+        "peak": 0.9787,
+        "clipped_samples": 0
+      }
+    },
+    "ar": {
+      "caller_prompt": "مرحبا أريد حجز موعد غداً الساعة 3 باسم سارة",
+      "caller_stt_hypothesis": "مرحباً أريد حجزما وإيدا غد الساعة فلاف بسم سار",
+      "assistant_reply": "يمكنني مساعدتك في ذلك. هل يمكنك إخباري بمزيد من التفاصيل عما تحتاجه؟",
+      "barge_in_halt_status": "observed_audio_halt",
+      "barge_in_halt_ms": 0.69,
+      "received_reply_audio_bytes": 291200,
+      "received_reply_frames": 455,
+      "telemetry": {
+        "turnId": "tlm_b1e0f46b2010445397779df7",
+        "turnEpoch": 2,
+        "t0SpeechEndMs": 26077.08,
+        "t1BargeInOnsetMs": 21535.07,
+        "t2AudioHaltMs": 21535.76,
+        "t2HaltStatus": "observed_audio_halt",
+        "t3PartialSttMs": 26077.54,
+        "t4FinalSttMs": 27861.5,
+        "t5FirstTokenMs": 27862.28,
+        "t6FirstAudioFrameMs": 30471.7,
+        "deltasMs": {
+          "bargeInHaltMs": 0.69,
+          "sttFinalMs": 1784.42,
+          "llmFirstTokenMs": 0.78,
+          "ttsFirstFrameFromSpeechEndMs": 4394.62
+        }
+      },
+      "tts_round_trip_intelligibility": {
+        "reference_text": "يمكنني مساعدتك في ذلك. هل يمكنك إخباري بمزيد من التفاصيل عما تحتاجه؟",
+        "round_trip_hypothesis": "يمكنني مساعدتك في ذلك هل يمكنك اخباري بمزيد من التفاصيل عما تحتاجه",
+        "wer": 0.0833,
+        "cer": 0.0149,
+        "sample_rate_hz": 16000,
+        "duration_s": 9.1,
+        "rms": 0.134,
+        "peak": 0.9292,
+        "clipped_samples": 0
+      }
+    }
+  },
+  "human_clip_ws_stt": [
+    {
+      "id": "en-human-01",
+      "language": "en",
+      "speech_duration_s": 5.855,
+      "reference_text": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+      "ws_hypothesis": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+      "wer": 0.0588,
+      "cer": 0.0449,
+      "telemetry": {
+        "turnId": "tlm_3edde86a81974735b3f32880",
+        "turnEpoch": 2,
+        "t0SpeechEndMs": 50283.78,
+        "t1BargeInOnsetMs": 46136.19,
+        "t2AudioHaltMs": 46495.84,
+        "t2HaltStatus": "stopped_unconfirmed",
+        "t3PartialSttMs": 50284.11,
+        "t4FinalSttMs": 52081.83,
+        "t5FirstTokenMs": 52082.63,
+        "t6FirstAudioFrameMs": 53658.37,
+        "deltasMs": {
+          "bargeInHaltMs": 359.65,
+          "sttFinalMs": 1798.05,
+          "llmFirstTokenMs": 0.8,
+          "ttsFirstFrameFromSpeechEndMs": 3374.59
+        }
+      }
+    },
+    {
+      "id": "en-human-02",
+      "language": "en",
+      "speech_duration_s": 4.815,
+      "reference_text": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+      "ws_hypothesis": "Nor is Mr. Quilters' manner less interesting than his matter.",
+      "wer": 0.2727,
+      "cer": 0.0794,
+      "telemetry": {
+        "turnId": "tlm_8864472fba124cccb85a25c5",
+        "turnEpoch": 2,
+        "t0SpeechEndMs": 63184.76,
+        "t1BargeInOnsetMs": 59895.6,
+        "t2AudioHaltMs": 60253.63,
+        "t2HaltStatus": "stopped_unconfirmed",
+        "t3PartialSttMs": 63185.16,
+        "t4FinalSttMs": 65005.66,
+        "t5FirstTokenMs": 65006.03,
+        "t6FirstAudioFrameMs": 66775.42,
+        "deltasMs": {
+          "bargeInHaltMs": 358.03,
+          "sttFinalMs": 1820.9,
+          "llmFirstTokenMs": 0.37,
+          "ttsFirstFrameFromSpeechEndMs": 3590.66
+        }
+      }
+    },
+    {
+      "id": "ar-eg-fleurs-01",
+      "language": "ar",
+      "speech_duration_s": 8.16,
+      "reference_text": "تشكلت في المحيط الأطلسي اليوم عاشر عاصفة مُسماة لموسم الأعاصير الأطلسية، العاصفة شبه الاستوائية جيري.",
+      "ws_hypothesis": "تشكلت في المهيد الأطلاص اليوم عشرة عوسفة مسمي لموسي من العصر الأطلاصية العوسفة شبه الاستوائية الجري",
+      "wer": 0.7333,
+      "cer": 0.2424,
+      "telemetry": {
+        "turnId": "tlm_4ec6da36ab144337b7ebe20c",
+        "turnEpoch": 2,
+        "t0SpeechEndMs": 79109.26,
+        "t1BargeInOnsetMs": 73188.1,
+        "t2AudioHaltMs": 73548.97,
+        "t2HaltStatus": "stopped_unconfirmed",
+        "t3PartialSttMs": 79109.76,
+        "t4FinalSttMs": 80843.55,
+        "t5FirstTokenMs": 80844.13,
+        "t6FirstAudioFrameMs": 83456.41,
+        "deltasMs": {
+          "bargeInHaltMs": 360.87,
+          "sttFinalMs": 1734.29,
+          "llmFirstTokenMs": 0.58,
+          "ttsFirstFrameFromSpeechEndMs": 4347.15
+        }
+      }
+    },
+    {
+      "id": "ar-eg-fleurs-04",
+      "language": "ar",
+      "speech_duration_s": 10.7,
+      "reference_text": "نصنع بيوتنا وملابسنا من النباتات . معظم الطعام الذي نتناوله من النباتات كذلك. بدون النباتات، لا يمكن للحيوانات البقاء.",
+      "ws_hypothesis": "نصنا ويوتنا وملي بسنا من النباتات مرزم التعامل الذي نتنى ولوه من النباتات كذلك بدون النباتات ليمكن الحيوانات البقاب",
+      "wer": 0.7222,
+      "cer": 0.1404,
+      "telemetry": {
+        "turnId": "tlm_3698b252192b47b3b4f1f377",
+        "turnEpoch": 4,
+        "t0SpeechEndMs": 106331.88,
+        "t1BargeInOnsetMs": 102731.26,
+        "t2AudioHaltMs": 103092.49,
+        "t2HaltStatus": "stopped_unconfirmed",
+        "t3PartialSttMs": 106332.27,
+        "t4FinalSttMs": 106779.04,
+        "t5FirstTokenMs": 106779.53,
+        "t6FirstAudioFrameMs": 109631.36,
+        "deltasMs": {
+          "bargeInHaltMs": 361.23,
+          "sttFinalMs": 447.16,
+          "llmFirstTokenMs": 0.49,
+          "ttsFirstFrameFromSpeechEndMs": 3299.48
+        }
+      }
+    }
+  ],
+  "webrtc_srtp": {
+    "stunAuthenticated": true,
+    "srtpEnabled": true,
+    "iceState": "connected",
+    "firstAudioFrameMs": 1911.7,
+    "srtpFramesReceived": 6,
+    "controlTurnTelemetryCount": 0
+  },
+  "sip_srtp_loopback": {
+    "registerStatusCode": 200,
+    "sentMulawFrames": 25,
+    "echoedSrtpFrames": 25,
+    "stackReceivedFrames": 25,
+    "dtmfDeduped": [
+      "5",
+      "#"
+    ],
+    "roundTripMs": 36.13,
+    "transport": "udp-srtp-aes_cm_128_hmac_sha1_80"
+  },
+  "concurrency_12_sessions": {
+    "totalSessions": 12,
+    "wsCount": 4,
+    "webrtcCount": 4,
+    "sipSrtpCount": 4,
+    "wallTimeMs": 106.73,
+    "wsP50Ms": 70.41,
+    "wsP95Ms": 76.82,
+    "observedAudioHaltCount": 4,
+    "postCloseActiveWs": 0,
+    "postCloseActiveWebRtc": 0
+  },
+  "network_impairment_sweep": [
+    {
+      "lossRate": 0.02,
+      "maxQueuedSeen": 5,
+      "queuedFrames": 0,
+      "receivedCount": 237,
+      "reorderedCount": 206,
+      "duplicateCount": 0,
+      "lateDropCount": 1,
+      "overflowDropCount": 0,
+      "plcCount": 3,
+      "nextExpectedSeq": 240
+    },
+    {
+      "lossRate": 0.05,
+      "maxQueuedSeen": 8,
+      "queuedFrames": 1,
+      "receivedCount": 232,
+      "reorderedCount": 227,
+      "duplicateCount": 0,
+      "lateDropCount": 1,
+      "overflowDropCount": 0,
+      "plcCount": 7,
+      "nextExpectedSeq": 238
+    },
+    {
+      "lossRate": 0.1,
+      "maxQueuedSeen": 7,
+      "queuedFrames": 0,
+      "receivedCount": 221,
+      "reorderedCount": 220,
+      "duplicateCount": 0,
+      "lateDropCount": 0,
+      "overflowDropCount": 0,
+      "plcCount": 19,
+      "nextExpectedSeq": 240
+    }
+  ],
+  "studio_ui_chromium": {
+    "views_checked": [
+      "overview",
+      "studio",
+      "agents",
+      "calls",
+      "workflows",
+      "automations",
+      "telephony",
+      "settings"
+    ],
+    "all_8_views_rendered": true,
+    "favicon_status": 200,
+    "rtl_toggle_ok": true,
+    "theme_toggle_value": "light",
+    "studio_populated_latency_stages": [
+      "136753.94 ms",
+      "136753.75 ms",
+      "136763.44 ms",
+      "136754.05 ms",
+      "136754.15 ms",
+      "136755.13 ms",
+      "136779.82 ms"
+    ],
+    "studio_webrtc_badge": "webrtc · PCMU",
+    "visible_interactive_controls_verified": 15,
+    "dead_controls": 0,
+    "console_error_count": 0,
+    "page_error_count": 0,
+    "http_error_count": 0,
+    "console_errors": [],
+    "page_errors": [],
+    "http_errors": []
+  },
+  "sdks_verified": {
+    "typescript_live": {
+      "ok": true,
+      "healthOk": true,
+      "agentCount": 3,
+      "simulatedCallTurns": 3
+    },
+    "python_live_smoke": {
+      "ok": true
+    },
+    "rust_fmt_clippy_test": {
+      "ok": true,
+      "unit_tests_passed": 5
+    }
+  },
+  "not_measured_or_release_gates": {
+    "live_paid_pstn_carriers": {
+      "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+      "reason": "Zero-cost constraint: no paid Twilio/Telnyx/Vonage/PSTN trunks provisioned."
+    },
+    "human_mos_listening_study": {
+      "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+      "reason": "Requires human listening panel; automated intelligibility (WER/CER) + acoustic RMS/clipping checks reported only as supplementary evidence."
+    }
+  }
+}

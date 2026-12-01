@@ -95,10 +95,14 @@ export class DemoLlm implements LlmProvider {
     const text = (last?.content ?? "").toLowerCase();
 
     if (last?.role === "tool") {
-      const summary = summarizeToolResult(last.content);
+      const priorUser = [...request.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+      const summary = summarizeToolResult(last.content, containsArabic(priorUser));
       yield* this.say(summary);
       return;
     }
+
+    const userText = last?.content ?? "";
+    const ar = containsArabic(userText);
 
     if (looksLikeGoodbye(text) && this.config.endTool) {
       yield* this.toolCall(this.config.endTool, { reason: "caller said goodbye" });
@@ -112,32 +116,58 @@ export class DemoLlm implements LlmProvider {
     if (this.config.bookingTool && (isBookingIntent(text) || isBookingFollowUp(request))) {
       const slots = extractSlots(request.messages);
       if (!slots.name) {
-        yield* this.say("Happy to book that. What name should I put on the appointment?");
+        yield* this.say(
+          ar
+            ? "يسعدني حجز هذا الموعد لك. ما الاسم الذي أضعه على الحجز؟"
+            : "Happy to book that. What name should I put on the appointment?",
+        );
         return;
       }
       if (!slots.when) {
-        yield* this.say(`Thanks, ${slots.name}. What day and time works best for you?`);
+        yield* this.say(
+          ar
+            ? `شكراً يا ${slots.name}. ما اليوم والوقت المناسبان لك؟`
+            : `Thanks, ${slots.name}. What day and time works best for you?`,
+        );
         return;
       }
       if (!isConfirmed(request.messages)) {
-        yield* this.say(`Let me confirm: ${slots.name}, ${slots.when}. Should I book that now?`);
+        yield* this.say(
+          ar
+            ? `دعني أؤكد: ${slots.name}، ${slots.when}. هل أحجز الموعد الآن؟`
+            : `Let me confirm: ${slots.name}, ${slots.when}. Should I book that now?`,
+        );
         return;
       }
       yield* this.toolCall(this.config.bookingTool, { name: slots.name, when: slots.when });
       return;
     }
 
-    if (text.includes("hours") || text.includes("open")) {
-      yield* this.say("We are open Monday to Friday, nine in the morning to five in the afternoon.");
+    if (
+      text.includes("hours") ||
+      text.includes("open") ||
+      /(ساعات العمل|مواعيد العمل|أوقات|متى تفتح)/.test(text)
+    ) {
+      yield* this.say(
+        ar
+          ? "نحن نعمل من الاثنين إلى الجمعة من التاسعة صباحاً حتى الخامسة مساءً."
+          : "We are open Monday to Friday, nine in the morning to five in the afternoon.",
+      );
       return;
     }
-    if (text.includes("price") || text.includes("cost") || text.includes("how much")) {
-      yield* this.say("Pricing depends on the service. I can have the team send you a precise quote.");
+    if (text.includes("price") || text.includes("cost") || text.includes("how much") || /(السعر|بكم|التكلفة)/.test(text)) {
+      yield* this.say(
+        ar
+          ? "يعتمد السعر على الخدمة المطلوبة. يمكنني جعل الفريق يرسل لك عرض سعر دقيق."
+          : "Pricing depends on the service. I can have the team send you a precise quote.",
+      );
       return;
     }
 
     yield* this.say(
-      "I can help with that. Could you tell me a little more about what you need?",
+      ar
+        ? "يمكنني مساعدتك في ذلك. هل يمكنك إخباري بمزيد من التفاصيل عما تحتاجه؟"
+        : "I can help with that. Could you tell me a little more about what you need?",
     );
   }
 
@@ -223,12 +253,16 @@ function isBookingIntent(text: string): boolean {
     /(حجز|موعد|احجز)/.test(text);
 }
 
+function containsArabic(text: string): boolean {
+  return /[\u0600-\u06FF]/.test(text);
+}
+
 function isBookingFollowUp(request: LlmRequest): boolean {
   const recent = request.messages.slice(-4);
   return recent.some(
     (message) =>
       message.role === "assistant" &&
-      /name should i put|what day and time|should i book|ما الاسم|أي يوم/.test(message.content.toLowerCase()),
+      /name should i put|what day and time|should i book|ما الاسم|ما اليوم|هل أحجز/.test(message.content.toLowerCase()),
   );
 }
 
@@ -236,7 +270,7 @@ function isConfirmed(messages: LlmRequest["messages"]): boolean {
   const lastUser = [...messages].reverse().find((message) => message.role === "user");
   if (!lastUser) return false;
   return /\b(yes|yeah|yep|correct|confirm|that's right|please do|go ahead|sure)\b/i.test(lastUser.content) ||
-    /(نعم|أكيد|اكيد|تمام|موافق|ايوه|تأكيد)/.test(lastUser.content);
+    /(نعم|أكيد|اكيد|تمام|موافق|ايوه|تأكيد|احجز)/.test(lastUser.content);
 }
 
 function extractSlots(messages: LlmRequest["messages"]): BookingSlots {
@@ -248,14 +282,15 @@ function extractSlots(messages: LlmRequest["messages"]): BookingSlots {
   const nameMatch =
     userText.match(/\bmy name is ([A-Za-z][A-Za-z'-]{1,30})/i) ??
     userText.match(/\bthis is ([A-Za-z][A-Za-z'-]{1,30})/i) ??
-    userText.match(/\bname(?:'s| is) ([A-Za-z][A-Za-z'-]{1,30})/i);
+    userText.match(/\bname(?:'s| is) ([A-Za-z][A-Za-z'-]{1,30})/i) ??
+    userText.match(/(?:باسم|اسمي)\s+([\u0600-\u06FFA-Za-z][\u0600-\u06FFA-Za-z'-]{1,24})/u);
 
-  const dayMatch = userText.match(
-    /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b[^.!?]{0,30}/i,
-  );
-  const timeMatch = userText.match(
-    /\b(?:at|around)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i,
-  );
+  const dayMatch =
+    userText.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b[^.!?]{0,30}/i) ??
+    userText.match(/(غداً|غدا|اليوم|السبت|الأحد|الاحد|الاثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة)/u);
+  const timeMatch =
+    userText.match(/\b(?:at|around)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i) ??
+    userText.match(/(?:الساعة|الساعه|ساعة)\s+[0-9٠-٩]{1,2}(?::[0-9٠-٩]{2})?(?:\s*(?:صباحاً|صباحا|مساءً|مساء))?/u);
   const monthMatch = new RegExp(`\\b(${MONTHS.join("|")})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "i").exec(userText);
 
   const when = [monthMatch?.[0] ?? dayMatch?.[0], timeMatch?.[0]].filter(Boolean).join(" ").trim();
@@ -266,18 +301,24 @@ function extractSlots(messages: LlmRequest["messages"]): BookingSlots {
   };
 }
 
-function summarizeToolResult(raw: string): string {
+function summarizeToolResult(raw: string, arabic = false): string {
   try {
     const parsed = JSON.parse(raw) as { result?: Record<string, unknown>; ok?: boolean };
-    if (parsed.ok === false) return "I could not complete that. Let me pass this to a person who can help.";
+    if (parsed.ok === false) {
+      return arabic
+        ? "تعذر إتمام الطلب. سأحولك إلى موظف مختص لمساعدتك."
+        : "I could not complete that. Let me pass this to a person who can help.";
+    }
     const result = parsed.result ?? {};
     if (typeof result.when === "string" && typeof result.name === "string") {
-      return `You're booked, ${result.name}, for ${result.when}. You'll get a confirmation shortly. Anything else?`;
+      return arabic
+        ? `تم حجز موعدك يا ${result.name} في ${result.when}. هل هناك شيء آخر أساعدك به؟`
+        : `You're booked, ${result.name}, for ${result.when}. You'll get a confirmation shortly. Anything else?`;
     }
     if (typeof result.message === "string") return result.message;
-    return "That's done. Is there anything else I can help you with?";
+    return arabic ? "تم تنفيذ طلبك. هل تحتاج إلى أي مساعدة أخرى؟" : "That's done. Is there anything else I can help you with?";
   } catch {
-    return "That's done. Is there anything else I can help you with?";
+    return arabic ? "تم تنفيذ طلبك. هل تحتاج إلى أي مساعدة أخرى؟" : "That's done. Is there anything else I can help you with?";
   }
 }
 

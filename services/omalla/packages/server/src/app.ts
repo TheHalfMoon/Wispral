@@ -1213,6 +1213,12 @@ export async function buildApp(runtime: OmallaRuntime, options: BuildAppOptions 
   app.get("/app.js", async (_request, reply) => sendAsset(reply, "app.js"));
   app.get("/styles.css", async (_request, reply) => sendAsset(reply, "styles.css"));
   app.get("/audio-worklet.js", async (_request, reply) => sendAsset(reply, "audio-worklet.js"));
+  app.get("/favicon.ico", async (_request, reply) =>
+    reply
+      .type("image/svg+xml")
+      .header("cache-control", "public, max-age=3600")
+      .send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#7E22CE"/><circle cx="16" cy="16" r="7" fill="#D8B4FE"/></svg>'),
+  );
 
   return app;
 }
@@ -1477,15 +1483,24 @@ function authenticate(
   limiter: RateLimiter,
   allowQuery = false,
 ): Principal {
+  const failKey = clientKey(request);
+  const gate = limiter.peek(failKey);
+  if (!gate.allowed) throw new OmallaError("rate_limited", "too many authentication attempts", 429);
   const header = request.headers.authorization;
   const bearer = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
   const alt = request.headers["x-omalla-key"];
   const query = allowQuery ? new URL(request.raw.url ?? "", "http://local").searchParams.get("token") : null;
   const token = bearer ?? (typeof alt === "string" ? alt : undefined) ?? query ?? undefined;
-  if (!token) throw new OmallaError("unauthorized", "missing API key", 401);
-  const limit = limiter.take(`${clientKey(request)}:${token.slice(0, 8)}`);
-  if (!limit.allowed) throw new OmallaError("rate_limited", "too many authentication attempts", 429);
-  return runtime.authenticate(token);
+  if (!token) {
+    limiter.take(failKey);
+    throw new OmallaError("unauthorized", "missing API key", 401);
+  }
+  try {
+    return runtime.authenticate(token);
+  } catch (error) {
+    limiter.take(failKey);
+    throw error;
+  }
 }
 
 function requirePrincipal(request: FastifyRequest): Principal {

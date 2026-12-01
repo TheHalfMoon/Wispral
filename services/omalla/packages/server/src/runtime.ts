@@ -37,7 +37,7 @@ import type {
   WorkflowRun,
   WorkflowVersion,
 } from "@omalla/core";
-import { resolveProviders } from "@omalla/providers";
+import { resolveProviders, shutdownFasterWhisperWorkers } from "@omalla/providers";
 import {
   TEMPLATES,
   WorkflowEngine,
@@ -1763,6 +1763,7 @@ export class OmallaRuntime {
   }
 
   async close(): Promise<void> {
+    await shutdownFasterWhisperWorkers().catch(() => {});
     await this.db.close();
   }
 }
