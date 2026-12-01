@@ -9,17 +9,103 @@
 //! - Entity- and negation-preserving bilingual EN <-> AR translator (`OfflineGlossaryTranslator`).
 
 use std::f32::consts::PI;
+use std::io::{BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
+use unicode_normalization::UnicodeNormalization as _;
 use wispral_arabic::{
-    detect_dialect_hint, extract_protected_entities, DiacritizedTtsInput, PronunciationOverride,
-    VerbatimTranscript,
+    detect_dialect_hint, extract_protected_entities, DiacritizedTtsInput, NormalizationLevel,
+    NormalizedMatchKey, PronunciationOverride, VerbatimTranscript,
 };
-use wispral_audio::encode_wav_pcm16_mono;
+use wispral_audio::{decode_wav_pcm16_bounded, encode_wav_pcm16_mono};
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn create(prefix: &str) -> Result<Self, SpeechError> {
+        let base = std::env::temp_dir();
+        for _ in 0..8 {
+            let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir = base.join(format!("{prefix}-{}-{seq}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(SpeechError::Io(e.to_string())),
+            }
+        }
+        Err(SpeechError::Io(
+            "exhausted unique temp directory attempts".into(),
+        ))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Streams a local file in 64 KiB chunks to compute its lowercase hex SHA-256 digest.
+pub fn sha256_file_hex(path: &Path) -> Result<String, SpeechError> {
+    let file = std::fs::File::open(path).map_err(|e| SpeechError::Io(e.to_string()))?;
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex_digest(&hasher.finalize()))
+}
+
+fn read_bounded_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, SpeechError> {
+    let file = std::fs::File::open(path).map_err(|e| SpeechError::Io(e.to_string()))?;
+    let mut out = Vec::new();
+    file.take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut out)
+        .map_err(|e| SpeechError::Io(e.to_string()))?;
+    if out.len() > max_bytes {
+        return Err(SpeechError::SubprocessFailed(format!(
+            "output WAV exceeds {} byte bound",
+            max_bytes
+        )));
+    }
+    Ok(out)
+}
+
+fn validate_cli_lang_arg(language: Option<&str>) -> Result<(), SpeechError> {
+    if let Some(l) = language {
+        if l.is_empty()
+            || l.starts_with('-')
+            || l.len() > 32
+            || !l
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(SpeechError::SubprocessFailed(
+                "invalid language argument".into(),
+            ));
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SpeechError {
@@ -250,19 +336,8 @@ impl SubprocessWhisperCpp {
                 self.binary_path.display().to_string(),
             ));
         }
-        if let Some(l) = language {
-            if l.is_empty()
-                || l.starts_with('-')
-                || l.len() > 32
-                || !l
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            {
-                return Err(SpeechError::SubprocessFailed(
-                    "invalid language argument".into(),
-                ));
-            }
-        }
+        validate_cli_lang_arg(language)?;
+        let t0 = Instant::now();
         let mut cmd = Command::new(&self.binary_path);
         cmd.arg("-m")
             .arg(&self.model_path)
@@ -285,8 +360,414 @@ impl SubprocessWhisperCpp {
             words: Vec::new(),
             model_id: "whisper.cpp-cli".into(),
             artifact_sha256: self.model_sha256.clone(),
-            processing_ms: 0,
+            processing_ms: t0.elapsed().as_millis() as u64,
         })
+    }
+}
+
+impl SpeechToTextEngine for SubprocessWhisperCpp {
+    fn transcribe(
+        &self,
+        mono_samples: &[f32],
+        sample_rate_hz: u32,
+        language_hint: Option<&str>,
+    ) -> Result<TranscriptHypothesis, SpeechError> {
+        if mono_samples.is_empty() {
+            return Err(SpeechError::EmptyInput);
+        }
+        let dir = TempDirGuard::create("wispral-wc")?;
+        let tmp_wav = dir.path().join("input.wav");
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_wav)
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        f.write_all(&encode_wav_pcm16_mono(mono_samples, sample_rate_hz))
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        drop(f);
+        self.transcribe_wav_file(&tmp_wav, language_hint)
+    }
+}
+
+/// Safe `Command::new` arg-array adapter for local `piper` ONNX neural TTS synthesis.
+#[derive(Debug, Clone)]
+pub struct SubprocessPiperTts {
+    pub binary_path: PathBuf,
+    pub model_path: PathBuf,
+    pub model_sha256: String,
+}
+
+impl TextToSpeechEngine for SubprocessPiperTts {
+    fn synthesize(&self, req: &SynthesisRequest) -> Result<SynthesisArtifact, SpeechError> {
+        let tts_input =
+            DiacritizedTtsInput::from_transcript(&req.text, &req.pronunciation_overrides);
+        let text = tts_input.as_str().trim();
+        if text.is_empty() {
+            return Err(SpeechError::EmptyInput);
+        }
+        if !self.binary_path.exists() {
+            return Err(SpeechError::BinaryMissing(
+                self.binary_path.display().to_string(),
+            ));
+        }
+        if !self.model_path.exists() {
+            return Err(SpeechError::BinaryMissing(
+                self.model_path.display().to_string(),
+            ));
+        }
+
+        let dir = TempDirGuard::create("wispral-piper")?;
+        let out_wav = dir.path().join("out.wav");
+
+        let mut child = Command::new(&self.binary_path)
+            .arg("--model")
+            .arg(&self.model_path)
+            .arg("--output_file")
+            .arg(&out_wav)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .and_then(|_| stdin.write_all(b"\n"))
+                .map_err(|e| SpeechError::Io(e.to_string()))?;
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        if !output.status.success() {
+            return Err(SpeechError::SubprocessFailed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+
+        const MAX_PIPER_WAV: usize = 64 * 1024 * 1024;
+        let wav_bytes = read_bounded_file(&out_wav, MAX_PIPER_WAV)?;
+        let (samples, sr) = decode_wav_pcm16_bounded(&wav_bytes, MAX_PIPER_WAV)
+            .map_err(|e| SpeechError::SubprocessFailed(e.to_string()))?;
+        let duration_ms = ((samples.len() as u64) * 1000 / sr.max(1) as u64).max(1);
+        let stem = self
+            .model_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("piper");
+        Ok(SynthesisArtifact {
+            samples,
+            sample_rate_hz: sr,
+            duration_ms,
+            model_id: format!("piper:{stem}"),
+            artifact_sha256: self.model_sha256.clone(),
+        })
+    }
+}
+
+const FASTER_WHISPER_PY_RUNNER: &str = r#"import json, sys, time, wave
+import numpy as np
+from faster_whisper import WhisperModel
+wav_path, model_dir, compute_type, lang = sys.argv[1:5]
+with wave.open(wav_path, "rb") as wf:
+    sr, ch, sw = wf.getframerate(), wf.getnchannels(), wf.getsampwidth()
+    raw = wf.readframes(wf.getnframes())
+if sw != 2:
+    raise RuntimeError(f"unsupported WAV sample width: {sw}")
+audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+if ch > 1:
+    audio = audio.reshape(-1, ch).mean(axis=1)
+if sr != 16000 and len(audio) > 0:
+    n_out = max(1, int(round(len(audio) * 16000.0 / sr)))
+    audio = np.interp(np.linspace(0, len(audio) - 1, n_out, dtype=np.float32), np.arange(len(audio), dtype=np.float32), audio).astype(np.float32)
+language = None if lang in ("", "auto") else lang
+t0 = time.perf_counter()
+model = WhisperModel(model_dir, device="cpu", compute_type=compute_type, local_files_only=True)
+segments, info = model.transcribe(audio, language=language, beam_size=1, vad_filter=False, word_timestamps=True)
+segs = list(segments)
+text = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+words = []
+for s in segs:
+    for w in (getattr(s, "words", None) or []):
+        words.append({"word": w.word.strip(), "start_ms": int(w.start * 1000), "end_ms": int(w.end * 1000)})
+elapsed_ms = int((time.perf_counter() - t0) * 1000)
+print(json.dumps({"text": text, "language": getattr(info, "language", lang), "words": words, "processing_ms": elapsed_ms}, ensure_ascii=True))
+"#;
+
+/// Safe `Command::new` arg-array adapter for local `faster-whisper` (`ctranslate2` CPU int8) STT.
+#[derive(Debug, Clone)]
+pub struct SubprocessFasterWhisperStt {
+    pub python_path: PathBuf,
+    pub model_dir: PathBuf,
+    pub compute_type: String,
+}
+
+impl SubprocessFasterWhisperStt {
+    pub fn transcribe_wav_file(
+        &self,
+        wav_path: &Path,
+        language_hint: Option<&str>,
+    ) -> Result<TranscriptHypothesis, SpeechError> {
+        if !self.python_path.exists() {
+            return Err(SpeechError::BinaryMissing(
+                self.python_path.display().to_string(),
+            ));
+        }
+        let weights_bin = self.model_dir.join("model.bin");
+        if !self.model_dir.exists() || !weights_bin.is_file() {
+            return Err(SpeechError::BinaryMissing(
+                weights_bin.display().to_string(),
+            ));
+        }
+        if !matches!(
+            self.compute_type.as_str(),
+            "int8" | "float16" | "float32" | "default" | "auto"
+        ) {
+            return Err(SpeechError::SubprocessFailed(
+                "unsupported compute_type".into(),
+            ));
+        }
+        validate_cli_lang_arg(language_hint)?;
+        let artifact_sha256 = sha256_file_hex(&weights_bin)?;
+        let lang_arg = language_hint.unwrap_or("auto");
+
+        let out = Command::new(&self.python_path)
+            .arg("-c")
+            .arg(FASTER_WHISPER_PY_RUNNER)
+            .arg(wav_path)
+            .arg(&self.model_dir)
+            .arg(&self.compute_type)
+            .arg(lang_arg)
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONSAFEPATH", "1")
+            .current_dir(std::env::temp_dir())
+            .output()
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+
+        if !out.status.success() {
+            return Err(SpeechError::SubprocessFailed(
+                String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            ));
+        }
+        let stdout_str = String::from_utf8_lossy(&out.stdout);
+        let last_line = stdout_str
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with('{'))
+            .ok_or_else(|| {
+                SpeechError::SubprocessFailed("faster-whisper runner emitted no JSON".into())
+            })?;
+        let parsed: serde_json::Value = serde_json::from_str(last_line)
+            .map_err(|e| SpeechError::SubprocessFailed(format!("invalid runner JSON: {e}")))?;
+        let text = parsed["text"].as_str().unwrap_or("").trim().to_owned();
+        let detected_lang = parsed["language"].as_str().unwrap_or(lang_arg).to_owned();
+        let processing_ms = parsed["processing_ms"].as_u64().unwrap_or(0);
+        let words = parsed["words"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|w| {
+                Some(WordTimestamp {
+                    word: w["word"].as_str()?.to_owned(),
+                    start_ms: w["start_ms"].as_u64()?,
+                    end_ms: w["end_ms"].as_u64()?,
+                })
+            })
+            .collect();
+
+        let dir_name = self
+            .model_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("faster-whisper");
+
+        Ok(TranscriptHypothesis {
+            transcript: VerbatimTranscript::new(text),
+            language: detected_lang,
+            words,
+            model_id: format!("faster-whisper:{dir_name}:{}", self.compute_type),
+            artifact_sha256,
+            processing_ms,
+        })
+    }
+}
+
+impl SpeechToTextEngine for SubprocessFasterWhisperStt {
+    fn transcribe(
+        &self,
+        mono_samples: &[f32],
+        sample_rate_hz: u32,
+        language_hint: Option<&str>,
+    ) -> Result<TranscriptHypothesis, SpeechError> {
+        if mono_samples.is_empty() {
+            return Err(SpeechError::EmptyInput);
+        }
+        let dir = TempDirGuard::create("wispral-fw")?;
+        let tmp_wav = dir.path().join("input.wav");
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_wav)
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        f.write_all(&encode_wav_pcm16_mono(mono_samples, sample_rate_hz))
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        drop(f);
+        self.transcribe_wav_file(&tmp_wav, language_hint)
+    }
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    s
+}
+
+/// Partial/final event emitted during chunked streaming transcription.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamingChunkEvent {
+    pub chunk_index: usize,
+    pub is_final: bool,
+    pub text: String,
+    pub elapsed_ms: u64,
+}
+
+/// Splits audio into fixed-duration chunks and yields partial hypotheses plus a final event.
+pub fn transcribe_chunked_streaming(
+    engine: &dyn SpeechToTextEngine,
+    mono_samples: &[f32],
+    sample_rate_hz: u32,
+    chunk_ms: u32,
+    language_hint: Option<&str>,
+) -> Result<Vec<StreamingChunkEvent>, SpeechError> {
+    if mono_samples.is_empty() {
+        return Err(SpeechError::EmptyInput);
+    }
+    let sr = sample_rate_hz.max(8000);
+    let chunk_len = ((sr as u64 * chunk_ms.clamp(200, 10_000) as u64) / 1000).max(1) as usize;
+    let t0 = Instant::now();
+    let mut events = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
+
+    for (idx, chunk) in mono_samples.chunks(chunk_len).enumerate() {
+        let hyp = engine.transcribe(chunk, sr, language_hint)?;
+        let piece = hyp.transcript.as_str().trim();
+        if !piece.is_empty() && parts.last().map(|p| p.as_str()) != Some(piece) {
+            parts.push(piece.to_owned());
+        }
+        events.push(StreamingChunkEvent {
+            chunk_index: idx,
+            is_final: false,
+            text: parts.join(" "),
+            elapsed_ms: t0.elapsed().as_millis() as u64,
+        });
+    }
+
+    events.push(StreamingChunkEvent {
+        chunk_index: events.len(),
+        is_final: true,
+        text: parts.join(" "),
+        elapsed_ms: t0.elapsed().as_millis() as u64,
+    });
+    Ok(events)
+}
+
+/// Word Error Rate (WER) and Character Error Rate (CER) edit-distance metrics.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WerCerMetrics {
+    pub wer: f64,
+    pub cer: f64,
+    pub word_edits: usize,
+    pub ref_words: usize,
+    pub char_edits: usize,
+    pub ref_chars: usize,
+}
+
+fn normalize_for_scoring(text: &str, arabic_normalize: bool) -> String {
+    let base = if arabic_normalize {
+        NormalizedMatchKey::from_surface(text, NormalizationLevel::FullMatchFold)
+            .as_key_str()
+            .to_owned()
+    } else {
+        text.nfc().collect::<String>().to_lowercase()
+    };
+    let mut cleaned = String::with_capacity(base.len());
+    let mut prev_space = true;
+    for ch in base.chars() {
+        if ch.is_alphanumeric() {
+            cleaned.push(ch);
+            prev_space = false;
+        } else if !prev_space {
+            cleaned.push(' ');
+            prev_space = true;
+        }
+    }
+    cleaned.trim().to_owned()
+}
+
+fn levenshtein_distance<T: PartialEq>(a: &[T], b: &[T]) -> usize {
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (curr[j] + 1).min(prev[j + 1] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b.len()]
+}
+
+/// Computes exact Levenshtein WER & CER with optional `wispral-arabic` Level-4 normalization.
+pub fn compute_wer_cer(reference: &str, hypothesis: &str, arabic_normalize: bool) -> WerCerMetrics {
+    let norm_ref = normalize_for_scoring(reference, arabic_normalize);
+    let norm_hyp = normalize_for_scoring(hypothesis, arabic_normalize);
+
+    let ref_words_vec: Vec<&str> = norm_ref.split_whitespace().collect();
+    let hyp_words_vec: Vec<&str> = norm_hyp.split_whitespace().collect();
+    let word_edits = levenshtein_distance(&ref_words_vec, &hyp_words_vec);
+    let ref_words = ref_words_vec.len();
+    let wer = if ref_words == 0 {
+        if hyp_words_vec.is_empty() {
+            0.0
+        } else {
+            1.0
+        }
+    } else {
+        word_edits as f64 / ref_words as f64
+    };
+
+    let ref_chars_vec: Vec<char> = norm_ref.chars().filter(|c| !c.is_whitespace()).collect();
+    let hyp_chars_vec: Vec<char> = norm_hyp.chars().filter(|c| !c.is_whitespace()).collect();
+    let char_edits = levenshtein_distance(&ref_chars_vec, &hyp_chars_vec);
+    let ref_chars = ref_chars_vec.len();
+    let cer = if ref_chars == 0 {
+        if hyp_chars_vec.is_empty() {
+            0.0
+        } else {
+            1.0
+        }
+    } else {
+        char_edits as f64 / ref_chars as f64
+    };
+
+    WerCerMetrics {
+        wer,
+        cer,
+        word_edits,
+        ref_words,
+        char_edits,
+        ref_chars,
     }
 }
 
@@ -392,5 +873,72 @@ mod tests {
         assert!(en.as_str().contains("Open project Ecra"));
         assert!(en.as_str().contains("pull request"));
         assert!(en.as_str().contains("run the tests"));
+    }
+
+    #[test]
+    fn wer_cer_streaming_and_missing_binary_validation() {
+        let m_en = compute_wer_cer(
+            "Open the pull request now.",
+            "open the pull request now",
+            false,
+        );
+        assert_eq!(m_en.word_edits, 0);
+        assert_eq!(m_en.wer, 0.0);
+
+        let m_ar = compute_wer_cer("الإدارة العربية ٢٠٢٦", "الاداره العربيه 2026", true);
+        assert_eq!(m_ar.word_edits, 0);
+        assert_eq!(m_ar.cer, 0.0);
+
+        let tts = DeterministicFormantTts;
+        let art = tts
+            .synthesize(&SynthesisRequest {
+                text: VerbatimTranscript::new("streaming chunk test"),
+                voice_id: "catalog:wispral:en".into(),
+                language: "en".into(),
+                sample_rate_hz: 16000,
+                pronunciation_overrides: vec![],
+            })
+            .unwrap();
+        let stt = DeterministicLocalStt::with_seeded_transcript("streaming chunk");
+        let events =
+            transcribe_chunked_streaming(&stt, &art.samples, 16000, 400, Some("en")).unwrap();
+        assert!(events.len() >= 2);
+        assert!(!events[0].is_final);
+        assert!(events.last().unwrap().is_final);
+
+        let piper = SubprocessPiperTts {
+            binary_path: PathBuf::from("nonexistent-piper-bin-xyz"),
+            model_path: PathBuf::from("nonexistent-model.onnx"),
+            model_sha256: "0".repeat(64),
+        };
+        assert!(matches!(
+            piper.synthesize(&SynthesisRequest {
+                text: VerbatimTranscript::new("hi"),
+                voice_id: "p".into(),
+                language: "en".into(),
+                sample_rate_hz: 22050,
+                pronunciation_overrides: vec![],
+            }),
+            Err(SpeechError::BinaryMissing(_))
+        ));
+
+        let fw = SubprocessFasterWhisperStt {
+            python_path: PathBuf::from("nonexistent-python-xyz"),
+            model_dir: PathBuf::from("nonexistent-fw-dir"),
+            compute_type: "int8".into(),
+        };
+        assert!(matches!(
+            fw.transcribe(&art.samples, 16000, Some("--bad-flag")),
+            Err(SpeechError::BinaryMissing(_)) | Err(SpeechError::SubprocessFailed(_))
+        ));
+
+        let digest_dir = TempDirGuard::create("wispral-sha-test").unwrap();
+        let sample_file = digest_dir.path().join("weights.bin");
+        std::fs::write(&sample_file, b"abc").unwrap();
+        let digest = sha256_file_hex(&sample_file).unwrap();
+        assert_eq!(
+            digest,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }
