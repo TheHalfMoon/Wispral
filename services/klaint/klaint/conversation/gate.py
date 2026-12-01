@@ -82,7 +82,8 @@ _COMMITMENT_RULES: tuple[tuple[str, ActionClass, str, re.Pattern[str], bool], ..
         "accounts.",
         re.compile(
             r"\b(?:unlocked\s+your\s+account|account\s+has\s+been\s+unlocked|reset\s+your\s+mfa|"
-            r"(?:i|we)\s+will\s+(?:unlock|reset)\s+your\s+(?:account|mfa))\b",
+            r"updated\s+your\s+(?:account\s+)?email|changed\s+your\s+(?:account\s+)?email|"
+            r"(?:i|we)\s+will\s+(?:unlock|reset|update)\s+your\s+(?:account|mfa|email))\b",
             re.IGNORECASE,
         ),
         False,
@@ -132,6 +133,7 @@ _COMMITMENT_RULES: tuple[tuple[str, ActionClass, str, re.Pattern[str], bool], ..
         "accounts.",
         re.compile(
             r"(?:تم\s+فتح\s+حسابك|تم\s+فتح\s+الحساب|تم\s+استعاده\s+الحساب|"
+            r"تم\s+تحديث\s+البريد|تم\s+تغيير\s+البريد|"
             r"ساقوم\s+بفتح\s+حسابك|سنقوم\s+بفتح\s+حسابك)"
         ),
         True,

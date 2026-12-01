@@ -328,7 +328,9 @@ class BrokerRuntime:
         )
 
         db = self.storage.for_tenant(session.tenant_id)
-        connectors = BusinessConnectorSuite(db)
+        ext_url = self._connector_secrets.get("external_erp_url")
+        ext_token = self._connector_secrets.get("external_erp_write_token")
+        connectors = BusinessConnectorSuite(db, external_url=ext_url, external_token=ext_token)
         intent_id = new_id("int", 10)
         receipt_id = new_id("rcp", 10)
         state_history: list[str] = []

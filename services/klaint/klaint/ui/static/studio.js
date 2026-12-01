@@ -216,7 +216,15 @@
       const data = await apiFetch("/api/v1/conversations");
       const list = document.getElementById("conversations-list");
       list.innerHTML = "";
-      (data.conversations || []).forEach(function (conv) {
+      const convs = data.conversations || [];
+      if (convs.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "panel";
+        empty.textContent = currentLang === "ar" ? "لا توجد محادثات مسجلة بعد." : "No conversations recorded yet.";
+        list.appendChild(empty);
+        return;
+      }
+      convs.forEach(function (conv) {
         const div = document.createElement("div");
         div.className = "panel";
         const isHuman = conv.owner_kind === "human_owned";
@@ -340,7 +348,15 @@
       const data = await apiFetch("/api/v1/approvals");
       const list = document.getElementById("approvals-list");
       list.innerHTML = "";
-      (data.approvals || []).forEach(function (item) {
+      const items = data.approvals || [];
+      if (items.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "panel";
+        empty.textContent = currentLang === "ar" ? "لا توجد موافقات معلقة أو سابقة حالياً." : "No approvals in queue.";
+        list.appendChild(empty);
+        return;
+      }
+      items.forEach(function (item) {
         const card = document.createElement("div");
         card.className = "panel";
         card.innerHTML =
@@ -418,8 +434,10 @@
       btn.addEventListener("click", function () {
         document.querySelectorAll(".nav-btn").forEach(function (b) {
           b.classList.remove("active");
+          b.removeAttribute("aria-current");
         });
         btn.classList.add("active");
+        btn.setAttribute("aria-current", "page");
         const target = btn.getAttribute("data-view");
         document.querySelectorAll(".view-section").forEach(function (sec) {
           sec.hidden = sec.id !== "view-" + target;

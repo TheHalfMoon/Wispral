@@ -303,6 +303,10 @@ class _KlaintRequestHandler(BaseHTTPRequestHandler):
             if path == "/widget":
                 self._send_bytes(HTTPStatus.OK, load_widget_html(), "text/html; charset=utf-8")
                 return
+            if path == "/favicon.ico":
+                icon_svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#1F7A65"/></svg>'
+                self._send_bytes(HTTPStatus.OK, icon_svg, "image/svg+xml; charset=utf-8")
+                return
             if path.startswith("/static/"):
                 asset_name = path[len("/static/") :]
                 asset = load_static_asset(asset_name)
@@ -512,9 +516,12 @@ class _KlaintRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/v1/widget/escalate":
                 cust_token = self.headers.get("X-Klaint-Customer-Token", "")
                 session = app.customer_auth.verify_token(cust_token)
+                body = self._read_json_body()
+                req_lang = str(body.get("language") or session.language or "en")
+                escalate_prompt = "أريد التحدث مع موظف بشري" if req_lang.startswith("ar") else "Talk to a human specialist"
                 turn_res = app.resolution.resolve_turn(
                     session=session,
-                    customer_text="Talk to a human specialist",
+                    customer_text=escalate_prompt,
                 )
                 self._send_json(
                     HTTPStatus.OK,
