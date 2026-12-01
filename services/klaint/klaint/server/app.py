@@ -303,6 +303,10 @@ class _KlaintRequestHandler(BaseHTTPRequestHandler):
             if path == "/widget":
                 self._send_bytes(HTTPStatus.OK, load_widget_html(), "text/html; charset=utf-8")
                 return
+            if path == "/favicon.ico":
+                icon_svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#1F7A65"/></svg>'
+                self._send_bytes(HTTPStatus.OK, icon_svg, "image/svg+xml; charset=utf-8")
+                return
             if path.startswith("/static/"):
                 asset_name = path[len("/static/") :]
                 asset = load_static_asset(asset_name)

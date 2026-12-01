@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from klaint.core.errors import AuthorityViolationError, ConnectorTimeoutError, KlaintError
+from klaint.core.errors import AuthorityViolationError, ConnectorConflictError, ConnectorTimeoutError, KlaintError
 from klaint.core.models import (
     ActionClass,
     AuthenticatedSession,
@@ -32,11 +32,13 @@ TOOL_ACTION_CLASS: dict[str, ActionClass] = {
     "shipments.expedite_shipment": ActionClass.REVERSIBLE_WRITE,
     "refunds.issue_refund": ActionClass.MONEY,
     "bookings.get_booking": ActionClass.READ,
+    "bookings.list_bookings": ActionClass.READ,
     "bookings.reschedule_booking": ActionClass.REVERSIBLE_WRITE,
     "bookings.cancel_booking": ActionClass.REVERSIBLE_WRITE,
     "accounts.get_account": ActionClass.READ,
     "accounts.unlock_account": ActionClass.CREDENTIAL_USE,
     "accounts.reset_mfa": ActionClass.CREDENTIAL_USE,
+    "accounts.update_email": ActionClass.CREDENTIAL_USE,
 }
 
 
@@ -48,10 +50,24 @@ class ReconcileProbeResult:
 
 
 class BusinessConnectorSuite:
-    """Deterministic SQLite-backed enterprise connector suite for a single tenant."""
+    """Deterministic SQLite-backed enterprise connector suite for a single tenant (or external HTTP ERP)."""
 
-    def __init__(self, db: TenantDatabase) -> None:
+    def __init__(
+        self,
+        db: TenantDatabase,
+        *,
+        external_url: str | None = None,
+        external_token: str | None = None,
+    ) -> None:
         self.db = db
+        self._http_client = None
+        if external_url:
+            from klaint.connectors.external_http import HttpBusinessConnector
+
+            self._http_client = HttpBusinessConnector(
+                base_url=external_url,
+                token=external_token or "",
+            )
 
     # ------------------------------------------------------------------
     # Seeding & Fault Injection Helpers
@@ -224,6 +240,8 @@ class BusinessConnectorSuite:
         if session.tenant_id != self.db.tenant_id:
             raise AuthorityViolationError("Session tenant_id mismatch on connector read")
         reject_forged_identity_args(args, session)
+        if self._http_client is not None:
+            return self._http_client.read(session, tool, args)
 
         with self.db.read_connection() as conn:
             if tool == "orders.get_order":
@@ -262,6 +280,13 @@ class BusinessConnectorSuite:
                 ).fetchone()
                 return {"found": row is not None, "booking": dict(row) if row else None}
 
+            if tool == "bookings.list_bookings":
+                rows = conn.execute(
+                    "SELECT * FROM biz_bookings WHERE tenant_id = ? AND customer_id = ? ORDER BY booking_id ASC",
+                    (self.db.tenant_id, session.customer_id),
+                ).fetchall()
+                return {"bookings": [dict(r) for r in rows]}
+
             if tool == "accounts.get_account":
                 row = conn.execute(
                     "SELECT * FROM biz_accounts WHERE tenant_id = ? AND customer_id = ?",
@@ -286,6 +311,13 @@ class BusinessConnectorSuite:
         if session.tenant_id != self.db.tenant_id:
             raise AuthorityViolationError("Session tenant_id mismatch on connector mutation")
         reject_forged_identity_args(args, session)
+        if self._http_client is not None:
+            return self._http_client.mutate(
+                session=session,
+                tool=tool,
+                args=args,
+                idempotency_key=idempotency_key,
+            )
 
         fault = self._consume_fault(tool)
         if fault == "timeout_before_commit":
@@ -314,6 +346,8 @@ class BusinessConnectorSuite:
                         raise AuthorityViolationError(
                             f"Order {order_id!r} does not belong to authenticated customer {session.customer_id!r}"
                         )
+                    if str(order["status"]) == "refunded":
+                        raise ConnectorConflictError(f"Order {order_id!r} has already been refunded")
                     if amount_cents <= 0 or amount_cents > int(order["total_cents"]):
                         raise KlaintError(
                             f"Invalid refund amount_cents={amount_cents} for order total {order['total_cents']}"
@@ -467,6 +501,30 @@ class BusinessConnectorSuite:
                 )
                 result = {"account_id": account_id, "mfa_reset_count": new_count, "status": "mfa_reset"}
 
+        elif tool == "accounts.update_email":
+            account_id = str(args["account_id"])
+            new_email = str(args.get("new_email", "")).strip()
+            if "@" not in new_email or "." not in new_email.split("@", 1)[-1]:
+                raise KlaintError(f"Invalid email address {new_email!r}")
+            with self.db.immediate_transaction() as conn:
+                acc = conn.execute(
+                    "SELECT * FROM biz_accounts WHERE tenant_id = ? AND customer_id = ? AND account_id = ?",
+                    (self.db.tenant_id, session.customer_id, account_id),
+                ).fetchone()
+                if acc is None:
+                    raise AuthorityViolationError(
+                        f"Account {account_id!r} does not belong to authenticated customer {session.customer_id!r}"
+                    )
+                conn.execute(
+                    """
+                    UPDATE biz_accounts
+                    SET email = ?, updated_at = ?, last_idempotency_key = ?
+                    WHERE account_id = ?
+                    """,
+                    (new_email, now, idempotency_key, account_id),
+                )
+                result = {"account_id": account_id, "email": new_email, "status": "email_updated"}
+
         else:
             raise KlaintError(f"Unsupported mutation connector tool: {tool!r}")
 
@@ -483,6 +541,18 @@ class BusinessConnectorSuite:
 
     def reconcile_probe(self, tool: str, idempotency_key: str) -> ReconcileProbeResult:
         """Read-only GET probe deciding whether an `unknown` dispatched intent actually committed."""
+        if self._http_client is not None:
+            res = self._http_client.reconcile_probe(
+                tenant_id=self.db.tenant_id,
+                tool=tool,
+                idempotency_key=idempotency_key,
+            )
+            return ReconcileProbeResult(
+                probe_uri=res.probe_uri,
+                effect_present=res.effect_present,
+                record=res.record,
+            )
+
         probe_uri = f"GET /connectors/{tool}/by-idempotency/{idempotency_key}"
         with self.db.read_connection() as conn:
             if tool == "refunds.issue_refund":
@@ -505,7 +575,7 @@ class BusinessConnectorSuite:
                     "SELECT * FROM biz_bookings WHERE tenant_id = ? AND last_idempotency_key = ?",
                     (self.db.tenant_id, idempotency_key),
                 ).fetchone()
-            elif tool in ("accounts.unlock_account", "accounts.reset_mfa"):
+            elif tool in ("accounts.unlock_account", "accounts.reset_mfa", "accounts.update_email"):
                 row = conn.execute(
                     "SELECT * FROM biz_accounts WHERE tenant_id = ? AND last_idempotency_key = ?",
                     (self.db.tenant_id, idempotency_key),

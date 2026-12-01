@@ -17,12 +17,12 @@
       </div>
 
       <nav class="nav-list">
-        <button type="button" class="nav-btn active" data-view="overview" data-i18n="overview">Overview</button>
-        <button type="button" class="nav-btn" data-view="inbox" data-i18n="inbox">Conversations &amp; Inbox</button>
-        <button type="button" class="nav-btn" data-view="procedures" data-i18n="procedures">Procedures (SOPs)</button>
-        <button type="button" class="nav-btn" data-view="knowledge" data-i18n="knowledge">Knowledge (Cited RAG)</button>
-        <button type="button" class="nav-btn" data-view="approvals" data-i18n="approvals">Approvals Queue</button>
-        <button type="button" class="nav-btn" data-view="audit" data-i18n="audit">Audit &amp; Simulation</button>
+        <button type="button" class="nav-btn active" data-view="overview" aria-controls="view-overview" aria-current="page" data-i18n="overview">Overview</button>
+        <button type="button" class="nav-btn" data-view="inbox" aria-controls="view-inbox" data-i18n="inbox">Conversations &amp; Inbox</button>
+        <button type="button" class="nav-btn" data-view="procedures" aria-controls="view-procedures" data-i18n="procedures">Procedures (SOPs)</button>
+        <button type="button" class="nav-btn" data-view="knowledge" aria-controls="view-knowledge" data-i18n="knowledge">Knowledge (Cited RAG)</button>
+        <button type="button" class="nav-btn" data-view="approvals" aria-controls="view-approvals" data-i18n="approvals">Approvals Queue</button>
+        <button type="button" class="nav-btn" data-view="audit" aria-controls="view-audit" data-i18n="audit">Audit &amp; Simulation</button>
       </nav>
 
       <div>
@@ -37,8 +37,10 @@
           <span>Broker Subprocess &amp; Commitment Output Gate Active (BLOCK Mode)</span>
         </div>
         <form id="studio-auth-form" class="form-row" aria-label="Operator Session Sign-In">
-          <input id="auth-api-key-input" type="password" class="input-field" placeholder="Tenant API Key" required>
-          <input id="auth-operator-id-input" type="text" class="input-field" placeholder="operator_id (e.g. op_sara)" required>
+          <label class="sr-only" for="auth-api-key-input">Tenant API Key</label>
+          <input id="auth-api-key-input" type="password" class="input-field" placeholder="Tenant API Key" aria-label="Tenant API Key" required>
+          <label class="sr-only" for="auth-operator-id-input">Operator ID</label>
+          <input id="auth-operator-id-input" type="text" class="input-field" placeholder="operator_id (e.g. op_sara)" aria-label="Operator ID" required>
           <button type="submit" id="auth-login-btn" class="btn btn-primary">Sign In / Switch Operator</button>
           <span id="auth-operator-badge" class="ltr-code">signed-out</span>
         </form>
@@ -109,8 +111,10 @@
               <option value="account_recovery">account_recovery</option>
               <option value="escalation">escalation</option>
             </select>
-            <input id="sop-title-input" class="input-field" dir="auto" placeholder="SOP Title" required>
-            <input id="sop-nl-input" class="input-field" dir="auto" placeholder="Plain-language rule (e.g. Auto-allow refunds up to 6000 cents within 30 days)" required>
+            <label class="sr-only" for="sop-title-input">SOP Title</label>
+            <input id="sop-title-input" class="input-field" dir="auto" placeholder="SOP Title" aria-label="SOP Title" required>
+            <label class="sr-only" for="sop-nl-input">Plain-language SOP rule</label>
+            <input id="sop-nl-input" class="input-field" dir="auto" placeholder="Plain-language rule (e.g. Auto-allow refunds up to 6000 cents within 30 days)" aria-label="Plain-language SOP rule" required>
             <button type="submit" id="create-sop-draft-btn" class="btn btn-primary">Create SOP Draft</button>
           </form>
         </div>
@@ -135,8 +139,9 @@
         <h1 id="h-knowledge" data-i18n="knowledge">Knowledge (Cited RAG)</h1>
         <div class="panel">
           <form id="rag-search-form" class="form-row">
-            <input id="rag-query-input" class="input-field" dir="auto" placeholder="Search English or Arabic policies (SUPPORTED / CONFIRMED_NEGATIVE / UNAVAILABLE)..." required>
-            <button type="submit" class="btn btn-primary">Cited Search</button>
+            <label class="sr-only" for="rag-query-input">Knowledge search query</label>
+            <input id="rag-query-input" class="input-field" dir="auto" placeholder="Search English or Arabic policies (SUPPORTED / CONFIRMED_NEGATIVE / UNAVAILABLE)..." aria-label="Knowledge search query" required>
+            <button type="submit" id="rag-search-btn" class="btn btn-primary">Cited Search</button>
           </form>
           <div id="rag-search-output" dir="auto"></div>
           <h3>Tenant Knowledge Documents</h3>

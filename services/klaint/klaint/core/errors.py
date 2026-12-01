@@ -52,5 +52,13 @@ class ConnectorTimeoutError(KlaintError, TimeoutError):
     """Raised when an external or synthetic business connector times out mid-flight."""
 
 
+class UpstreamTransientError(ConnectorTimeoutError):
+    """Raised when an external business connector returns a transient 5xx failure (triggers reconcile_probe)."""
+
+
+class ConnectorConflictError(KlaintError):
+    """Raised when an external business connector rejects a mutation due to state/version conflict (HTTP 409)."""
+
+
 class WebhookVerificationError(KlaintError, PermissionError):
     """Raised when a Standard Webhooks HMAC signature, timestamp skew, or replay check fails."""

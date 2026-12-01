@@ -555,6 +555,10 @@ class ProceduresEngine:
                 decision = PolicyDecision.ASK
                 rule_ids = ["sop.account.ask_mfa_reset"]
                 reason = "MFA reset always requires human security operator approval."
+            elif requested_tool == "accounts.update_email":
+                decision = PolicyDecision.ALLOW
+                rule_ids = ["sop.account.allow_verified_email_update"]
+                reason = "Step-up verified session authorized to update account email."
             else:
                 decision = PolicyDecision.ALLOW
                 rule_ids = ["sop.account.allow_verified_unlock"]

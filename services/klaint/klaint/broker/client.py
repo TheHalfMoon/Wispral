@@ -19,6 +19,7 @@ from klaint.core.errors import (
     AuthorityViolationError,
     CanonicalSerializationError,
     CapabilityError,
+    ConnectorConflictError,
     ConnectorTimeoutError,
     ExpiredCapabilityError,
     ForgedIdentityError,
@@ -27,6 +28,7 @@ from klaint.core.errors import (
     ReplayNonceError,
     StaleEpochError,
     TenantIsolationError,
+    UpstreamTransientError,
 )
 from klaint.core.models import (
     AuthenticatedSession,
@@ -40,6 +42,7 @@ _ERROR_REGISTRY: dict[str, type[Exception]] = {
     "AuthorityViolationError": AuthorityViolationError,
     "CanonicalSerializationError": CanonicalSerializationError,
     "CapabilityError": CapabilityError,
+    "ConnectorConflictError": ConnectorConflictError,
     "ConnectorTimeoutError": ConnectorTimeoutError,
     "ExpiredCapabilityError": ExpiredCapabilityError,
     "ForgedIdentityError": ForgedIdentityError,
@@ -48,6 +51,7 @@ _ERROR_REGISTRY: dict[str, type[Exception]] = {
     "ReplayNonceError": ReplayNonceError,
     "StaleEpochError": StaleEpochError,
     "TenantIsolationError": TenantIsolationError,
+    "UpstreamTransientError": UpstreamTransientError,
     "ValidationError": CapabilityError,
 }
 
