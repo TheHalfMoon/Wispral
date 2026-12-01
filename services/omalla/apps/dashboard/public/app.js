@@ -377,6 +377,7 @@ async function renderOverview(main = $("#main")) {
 
   main.append(el("div", { class: "grid cols-2" }, recent, automation));
 
+  if (!main.isConnected) return;
   state.refreshTimer = setInterval(() => {
     if (state.view === "overview") route();
   }, 15000);
@@ -1076,7 +1077,7 @@ async function renderCallDetail(callId, main = $("#main")) {
 
   main.append(el("div", { class: "grid", style: "grid-template-columns: minmax(0,1.6fr) minmax(280px,0.9fr)" }, transcriptCard, side));
 
-  if (live) connectCallSocket(call.id, transcript);
+  if (live && main.isConnected) connectCallSocket(call.id, transcript);
 }
 
 function signalRow(label, value) {

@@ -8,7 +8,7 @@ import type {
   TtsOptions,
   TtsProvider,
 } from "@omalla/core";
-import { estimateSpeechDurationMs, silenceWav } from "@omalla/core";
+import { containsArabic, estimateSpeechDurationMs, silenceWav } from "@omalla/core";
 
 /* ------------------------------------------------------------------ */
 /* Scripted LLM — deterministic, used by tests and evals               */
@@ -251,10 +251,6 @@ function chunkText(text: string, size: number): string[] {
 function isBookingIntent(text: string): boolean {
   return /\b(book|booking|appointment|schedule|reserve|meeting)\b/.test(text) ||
     /(حجز|موعد|احجز)/.test(text);
-}
-
-function containsArabic(text: string): boolean {
-  return /[\u0600-\u06FF]/.test(text);
 }
 
 function isBookingFollowUp(request: LlmRequest): boolean {

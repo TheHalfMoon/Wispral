@@ -236,8 +236,8 @@ export class PiperTts implements TtsProvider {
     const bin = this.options.binaryPath ?? process.env.PIPER_BIN;
     const arabicRequested = isArabicLocale(options.language) || containsArabic(text);
     const modelPath =
-      (arabicRequested ? process.env.PIPER_MODEL_AR : undefined) ??
       this.options.modelPath ??
+      (arabicRequested ? process.env.PIPER_MODEL_AR : undefined) ??
       process.env.PIPER_MODEL;
 
     if (bin && modelPath && !this.options.baseUrl) {
@@ -288,6 +288,7 @@ export class PiperTts implements TtsProvider {
             else resolve();
           },
         );
+        child.stdin?.on("error", () => {});
         child.stdin?.end(`${text}\n`, "utf8");
       });
       const data = new Uint8Array(await readFile(outPath));
@@ -378,6 +379,25 @@ export class WispralCoreStt implements SttProvider {
   }
 }
 
+/**
+ * Builds Clap-compatible positional + flag arguments for `wispral speak`.
+ */
+export function buildWispralCoreSpeakArgs(
+  text: string,
+  outPath: string,
+  options: Partial<Pick<TtsOptions, "voiceId" | "language">> = {},
+): string[] {
+  return [
+    "speak",
+    "--output",
+    outPath,
+    ...(options.voiceId ? ["--voice", options.voiceId] : []),
+    ...(options.language ? ["--lang", options.language] : []),
+    "--",
+    text,
+  ];
+}
+
 export class WispralCoreTts implements TtsProvider {
   readonly id = "wispral-core";
 
@@ -400,11 +420,11 @@ export class WispralCoreTts implements TtsProvider {
       try {
         await execFileAsync(
           bin,
-          ["speak", "--text", text, "--output", outPath],
-          { timeout: 20_000, windowsHide: true },
+          buildWispralCoreSpeakArgs(text, outPath, options),
+          { timeout: 20_000, windowsHide: true, ...(options.signal ? { signal: options.signal } : {}) },
         );
         const data = new Uint8Array(await readFile(outPath));
-        return { data, mimeType: "audio/wav", durationMs: estimateSpeechDurationMs(text) };
+        return { data, mimeType: "audio/wav", durationMs: wavDurationMs(data) || estimateSpeechDurationMs(text) };
       } finally {
         await rm(dir, { recursive: true, force: true }).catch(() => {});
       }

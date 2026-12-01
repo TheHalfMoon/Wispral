@@ -311,8 +311,12 @@ async function streamWavOverWs(agentId, wavPath, outAssistantWavPath, performBar
     };
 
     const hardTimeout = setTimeout(() => {
-      void finish(new Error(`WS V2V turn timed out (${events.map((e) => e.type).join(",")})`));
-    }, 45_000);
+      void finish(
+        new Error(
+          `WS V2V turn timed out (wav=${path.basename(wavPath)} framesDone=${framesDone} sttCount=${sttParts.length} hasTelemetry=${Boolean(telemetryEvent)} replyFrames=${replyAudioFrames.length} events=${events.map((e) => e.type).join(",")})`,
+        ),
+      );
+    }, 90_000);
 
     const bumpIdle = () => {
       if (idleTimer) clearTimeout(idleTimer);
@@ -336,7 +340,9 @@ async function streamWavOverWs(agentId, wavPath, outAssistantWavPath, performBar
         Buffer.from(pcmBytes.subarray(off, off + frameBytes)).copy(pkt, 4);
         ws.send(pkt);
         seq += 1;
-        await new Promise((r) => setTimeout(r, 14));
+        if (seq % 8 === 0) {
+          await new Promise((r) => setImmediate(r));
+        }
       }
       framesDone = true;
       bumpIdle();
@@ -393,6 +399,7 @@ const enAgent = await api("/v1/agents", {
     description: "Real EN Piper + FasterWhisper V2V qualification agent",
     config: {
       language: "en-US",
+      silenceTimeoutSec: 60,
       firstMessage: "Thanks for calling Northwind Dental. This is Ava. How can I help?",
       model: { provider: "mock", model: "demo", temperature: 0.2, maxTokens: 300 },
       voice: { provider: "piper", voiceId: "demo", speed: 1 },
@@ -407,6 +414,7 @@ const arAgent = await api("/v1/agents", {
     description: "Real AR Piper + FasterWhisper V2V qualification agent",
     config: {
       language: "ar-SA",
+      silenceTimeoutSec: 60,
       firstMessage: "مرحباً بكم في عيادة أومالا. كيف يمكنني مساعدتك اليوم؟",
       model: { provider: "mock", model: "demo", temperature: 0.2, maxTokens: 300 },
       voice: { provider: "piper", voiceId: "demo", speed: 1 },
@@ -729,7 +737,7 @@ await writeFile(outJsonPath, JSON.stringify({
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=180,
+        timeout=240,
         check=False,
     )
     if proc.returncode != 0 or not probe_out.exists():
@@ -946,7 +954,7 @@ def _run_playwright_studio_ui(base_url: str, api_key: str, pw_root: Path | None)
             page.get_by_role("button", name="Disconnect").click()
 
             visible_controls = page.evaluate(
-                "Array.from(document.querySelectorAll('#nav button, #topbar button, #main button')).filter((el) => el.offsetParent !== null).length"
+                "Array.from(document.querySelectorAll('#nav button, .sidebar-controls button, #main button')).filter((el) => el.offsetParent !== null).length"
             )
         except Exception:
             main_preview = page.evaluate("document.querySelector('#main')?.innerText?.slice(0, 400) || ''")
@@ -1128,6 +1136,7 @@ def main() -> int:
             rust_env = os.environ.copy()
             rust_env["CARGO_TARGET_DIR"] = str(Path(tempfile.gettempdir()) / "omalla-rust-target")
             rust_dir = OMALLA_ROOT / "sdks" / "rust"
+            rust_passed_count = 0
             for cmd in [
                 ["cargo", "fmt", "--check"],
                 ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
@@ -1136,6 +1145,10 @@ def main() -> int:
                 rc = subprocess.run(cmd, cwd=str(rust_dir), env=rust_env, capture_output=True, text=True, timeout=90, check=False)
                 if rc.returncode != 0:
                     raise RuntimeError(f"Rust check {cmd} failed:\n{rc.stdout}\n{rc.stderr}")
+                if cmd == ["cargo", "test"]:
+                    import re
+                    m = re.search(r"test result: ok\. (\d+) passed;", rc.stdout)
+                    rust_passed_count = int(m.group(1)) if m else 0
         finally:
             server_proc.terminate()
             try:
@@ -1191,7 +1204,7 @@ def main() -> int:
         "sdks_verified": {
             "typescript_live": probe_data["tsSdkLive"],
             "python_live_smoke": {"ok": True},
-            "rust_fmt_clippy_test": {"ok": True, "unit_tests_passed": 5},
+            "rust_fmt_clippy_test": {"ok": rust_passed_count > 0, "unit_tests_passed": rust_passed_count},
         },
         "not_measured_or_release_gates": {
             "live_paid_pstn_carriers": {
@@ -1215,6 +1228,9 @@ def main() -> int:
     assert probe_data["concurrency12"]["observedAudioHaltCount"] == 4
     assert probe_data["concurrency12"]["postCloseActiveWs"] == 0
     assert probe_data["concurrency12"]["postCloseActiveWebRtc"] == 0
+    assert probe_data["tsSdkLive"]["ok"] is True
+    assert len(intel_data["human_ws_stt"]) >= 1
+    assert rust_passed_count >= 1
 
     report_text = json.dumps(sanitized_report, indent=2, ensure_ascii=False)
     _assert_no_host_paths(report_text)

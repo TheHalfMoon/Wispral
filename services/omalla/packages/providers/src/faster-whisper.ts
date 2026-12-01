@@ -74,6 +74,7 @@ class WarmFasterWhisperWorker {
   private pendingLines: Array<(line: string | Error) => void> = [];
   private queue: WorkerRequest[] = [];
   private pumping = false;
+  private closed = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private stderrTail = "";
   private nextReqId = 1;
@@ -85,6 +86,10 @@ class WarmFasterWhisperWorker {
     private readonly idleTimeoutMs: number,
   ) {}
 
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   transcribeFile(
     wavPath: string,
     language: string | undefined,
@@ -92,6 +97,10 @@ class WarmFasterWhisperWorker {
     signal?: AbortSignal,
   ): Promise<{ text: string; language?: string }> {
     return new Promise((resolve, reject) => {
+      if (this.closed) {
+        reject(new OmallaError("provider_error", "faster-whisper worker shutdown", 503));
+        return;
+      }
       if (signal?.aborted) {
         const err = new Error("aborted");
         err.name = "AbortError";
@@ -104,7 +113,13 @@ class WarmFasterWhisperWorker {
     });
   }
 
-  async close(): Promise<void> {
+  async close(permanent = false): Promise<void> {
+    if (permanent) {
+      this.closed = true;
+      for (const req of this.queue.splice(0)) {
+        req.reject(new OmallaError("provider_error", "faster-whisper worker shutdown", 503));
+      }
+    }
     this.clearIdleTimer();
     const proc = this.proc;
     this.proc = null;
@@ -130,16 +145,19 @@ class WarmFasterWhisperWorker {
 
   private scheduleIdleTimer(): void {
     this.clearIdleTimer();
-    if (this.idleTimeoutMs <= 0) return;
+    if (this.closed || this.idleTimeoutMs <= 0) return;
     this.idleTimer = setTimeout(() => {
       if (!this.pumping && this.queue.length === 0) {
-        void this.close();
+        void this.close(false);
       }
     }, this.idleTimeoutMs);
     this.idleTimer.unref?.();
   }
 
   private ensureStarted(): Promise<void> {
+    if (this.closed) {
+      return Promise.reject(new OmallaError("provider_error", "faster-whisper worker shutdown", 503));
+    }
     if (this.readyPromise && this.proc && this.proc.exitCode === null) {
       return this.readyPromise;
     }
@@ -156,6 +174,7 @@ class WarmFasterWhisperWorker {
       windowsHide: true,
     });
     this.proc = child;
+    child.stdin.on("error", () => {});
     const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
     rl.on("line", (line) => {
       const next = this.pendingLines.shift();
@@ -189,6 +208,12 @@ class WarmFasterWhisperWorker {
 
   private nextLine(timeoutMs: number, signal?: AbortSignal): Promise<string> {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        const err = new Error("aborted");
+        err.name = "AbortError";
+        reject(err);
+        return;
+      }
       let settled = false;
       const waiter = (msg: string | Error) => {
         if (settled) return;
@@ -230,7 +255,7 @@ class WarmFasterWhisperWorker {
     if (this.pumping) return;
     this.pumping = true;
     try {
-      while (this.queue.length > 0) {
+      while (this.queue.length > 0 && !this.closed) {
         const req = this.queue.shift()!;
         if (req.signal?.aborted) {
           const err = new Error("aborted");
@@ -241,10 +266,22 @@ class WarmFasterWhisperWorker {
         let writtenToStdin = false;
         try {
           await this.ensureStarted();
+          if (this.closed) {
+            throw new OmallaError("provider_error", "faster-whisper worker shutdown", 503);
+          }
+          if (req.signal?.aborted) {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            throw err;
+          }
+          if (!this.proc || this.proc.exitCode !== null || !this.proc.stdin.writable) {
+            throw new OmallaError("provider_error", "faster-whisper worker stdin unavailable", 502);
+          }
           const reqId = this.nextReqId++;
           const linePromise = this.nextLine(req.timeoutMs, req.signal);
+          linePromise.catch(() => {});
           writtenToStdin = true;
-          this.proc!.stdin.write(
+          this.proc.stdin.write(
             `${JSON.stringify({ id: reqId, wav_path: req.wavPath, ...(req.language ? { language: req.language } : {}) })}\n`,
             "utf8",
           );
@@ -262,15 +299,15 @@ class WarmFasterWhisperWorker {
             });
           }
         } catch (err) {
-          if (writtenToStdin || (err instanceof Error && err.name !== "AbortError")) {
-            await this.close();
+          if (writtenToStdin || (!this.closed && err instanceof Error && err.name !== "AbortError")) {
+            await this.close(false);
           }
           req.reject(err instanceof Error ? err : new Error(String(err)));
         }
       }
     } finally {
       this.pumping = false;
-      this.scheduleIdleTimer();
+      if (!this.closed) this.scheduleIdleTimer();
     }
   }
 }
@@ -280,7 +317,7 @@ const workerPool = new Map<string, WarmFasterWhisperWorker>();
 export async function shutdownFasterWhisperWorkers(): Promise<void> {
   const workers = [...workerPool.values()];
   workerPool.clear();
-  await Promise.all(workers.map((w) => w.close()));
+  await Promise.all(workers.map((w) => w.close(true)));
 }
 
 function normalizeIsoLanguage(raw?: string): string | undefined {
@@ -330,7 +367,7 @@ export class FasterWhisperStt implements SttProvider {
 
     const key = `${pythonBin}\0${modelPath}\0${beamSize}`;
     let worker = workerPool.get(key);
-    if (!worker) {
+    if (!worker || worker.isClosed) {
       worker = new WarmFasterWhisperWorker(pythonBin, modelPath, beamSize, idleTimeoutMs);
       workerPool.set(key, worker);
     }

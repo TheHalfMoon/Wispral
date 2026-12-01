@@ -1,6 +1,6 @@
 {
   "schema_version": "wispral.omalla_real_qualification.v1",
-  "generated_at_utc": "2026-12-01T21:49:00.009079+00:00",
+  "generated_at_utc": "2026-12-01T22:19:50.292474+00:00",
   "environment": {
     "os": "Windows",
     "architecture": "AMD64",
@@ -17,25 +17,25 @@
       "caller_stt_hypothesis": "What are your opening hours?",
       "assistant_reply": "We are open Monday to Friday, nine in the morning to five in the afternoon.",
       "barge_in_halt_status": "observed_audio_halt",
-      "barge_in_halt_ms": 1.76,
+      "barge_in_halt_ms": 0.72,
       "received_reply_audio_bytes": 126080,
       "received_reply_frames": 197,
       "telemetry": {
-        "turnId": "tlm_b677ea03dc514030b77bfbf3",
+        "turnId": "tlm_c0fb9e25ff004ff4adef83f8",
         "turnEpoch": 2,
-        "t0SpeechEndMs": 8015.23,
-        "t1BargeInOnsetMs": 6598.04,
-        "t2AudioHaltMs": 6599.8,
+        "t0SpeechEndMs": 5314.91,
+        "t1BargeInOnsetMs": 5212.32,
+        "t2AudioHaltMs": 5213.04,
         "t2HaltStatus": "observed_audio_halt",
-        "t3PartialSttMs": 8016.24,
-        "t4FinalSttMs": 9854.08,
-        "t5FirstTokenMs": 9856.71,
-        "t6FirstAudioFrameMs": 12031.13,
+        "t3PartialSttMs": 5316.44,
+        "t4FinalSttMs": 7474.75,
+        "t5FirstTokenMs": 7477.2,
+        "t6FirstAudioFrameMs": 10142.2,
         "deltasMs": {
-          "bargeInHaltMs": 1.76,
-          "sttFinalMs": 1838.85,
-          "llmFirstTokenMs": 2.63,
-          "ttsFirstFrameFromSpeechEndMs": 4015.9
+          "bargeInHaltMs": 0.72,
+          "sttFinalMs": 2159.84,
+          "llmFirstTokenMs": 2.45,
+          "ttsFirstFrameFromSpeechEndMs": 4827.29
         }
       },
       "tts_round_trip_intelligibility": {
@@ -45,46 +45,46 @@
         "cer": 0.1096,
         "sample_rate_hz": 16000,
         "duration_s": 3.94,
-        "rms": 0.1477,
-        "peak": 0.9787,
+        "rms": 0.152,
+        "peak": 0.9777,
         "clipped_samples": 0
       }
     },
     "ar": {
       "caller_prompt": "مرحبا أريد حجز موعد غداً الساعة 3 باسم سارة",
-      "caller_stt_hypothesis": "مرحباً أريد حجزما وإيدا غد الساعة فلاف بسم سار",
+      "caller_stt_hypothesis": "مخبن أريد حجزم وإذا غد الساعة فلاث بسمي سار",
       "assistant_reply": "يمكنني مساعدتك في ذلك. هل يمكنك إخباري بمزيد من التفاصيل عما تحتاجه؟",
       "barge_in_halt_status": "observed_audio_halt",
-      "barge_in_halt_ms": 0.69,
-      "received_reply_audio_bytes": 291200,
-      "received_reply_frames": 455,
+      "barge_in_halt_ms": 0.58,
+      "received_reply_audio_bytes": 290560,
+      "received_reply_frames": 454,
       "telemetry": {
-        "turnId": "tlm_b1e0f46b2010445397779df7",
+        "turnId": "tlm_d171bcee79e54c6c9296a05b",
         "turnEpoch": 2,
-        "t0SpeechEndMs": 26077.08,
-        "t1BargeInOnsetMs": 21535.07,
-        "t2AudioHaltMs": 21535.76,
+        "t0SpeechEndMs": 20323,
+        "t1BargeInOnsetMs": 20216.56,
+        "t2AudioHaltMs": 20217.15,
         "t2HaltStatus": "observed_audio_halt",
-        "t3PartialSttMs": 26077.54,
-        "t4FinalSttMs": 27861.5,
-        "t5FirstTokenMs": 27862.28,
-        "t6FirstAudioFrameMs": 30471.7,
+        "t3PartialSttMs": 20323.43,
+        "t4FinalSttMs": 22022.76,
+        "t5FirstTokenMs": 22023.84,
+        "t6FirstAudioFrameMs": 24701.39,
         "deltasMs": {
-          "bargeInHaltMs": 0.69,
-          "sttFinalMs": 1784.42,
-          "llmFirstTokenMs": 0.78,
-          "ttsFirstFrameFromSpeechEndMs": 4394.62
+          "bargeInHaltMs": 0.58,
+          "sttFinalMs": 1699.76,
+          "llmFirstTokenMs": 1.08,
+          "ttsFirstFrameFromSpeechEndMs": 4378.39
         }
       },
       "tts_round_trip_intelligibility": {
         "reference_text": "يمكنني مساعدتك في ذلك. هل يمكنك إخباري بمزيد من التفاصيل عما تحتاجه؟",
-        "round_trip_hypothesis": "يمكنني مساعدتك في ذلك هل يمكنك اخباري بمزيد من التفاصيل عما تحتاجه",
-        "wer": 0.0833,
-        "cer": 0.0149,
+        "round_trip_hypothesis": "يمكنني مساعدتك في ذلك هل يمكنك أخباري بنزيد من التفاصيل عما تحتاجه",
+        "wer": 0.1667,
+        "cer": 0.0299,
         "sample_rate_hz": 16000,
-        "duration_s": 9.1,
-        "rms": 0.134,
-        "peak": 0.9292,
+        "duration_s": 9.08,
+        "rms": 0.1298,
+        "peak": 0.9799,
         "clipped_samples": 0
       }
     }
@@ -99,21 +99,21 @@
       "wer": 0.0588,
       "cer": 0.0449,
       "telemetry": {
-        "turnId": "tlm_3edde86a81974735b3f32880",
+        "turnId": "tlm_6eba4dd711c64f80ab1521e1",
         "turnEpoch": 2,
-        "t0SpeechEndMs": 50283.78,
-        "t1BargeInOnsetMs": 46136.19,
-        "t2AudioHaltMs": 46495.84,
+        "t0SpeechEndMs": 39875.57,
+        "t1BargeInOnsetMs": 39865.81,
+        "t2AudioHaltMs": 40222.57,
         "t2HaltStatus": "stopped_unconfirmed",
-        "t3PartialSttMs": 50284.11,
-        "t4FinalSttMs": 52081.83,
-        "t5FirstTokenMs": 52082.63,
-        "t6FirstAudioFrameMs": 53658.37,
+        "t3PartialSttMs": 39876.01,
+        "t4FinalSttMs": 42405.94,
+        "t5FirstTokenMs": 42406.58,
+        "t6FirstAudioFrameMs": 44334.32,
         "deltasMs": {
-          "bargeInHaltMs": 359.65,
-          "sttFinalMs": 1798.05,
-          "llmFirstTokenMs": 0.8,
-          "ttsFirstFrameFromSpeechEndMs": 3374.59
+          "bargeInHaltMs": 356.76,
+          "sttFinalMs": 2530.37,
+          "llmFirstTokenMs": 0.64,
+          "ttsFirstFrameFromSpeechEndMs": 4458.75
         }
       }
     },
@@ -126,21 +126,21 @@
       "wer": 0.2727,
       "cer": 0.0794,
       "telemetry": {
-        "turnId": "tlm_8864472fba124cccb85a25c5",
+        "turnId": "tlm_32da54c071894981b5c59f89",
         "turnEpoch": 2,
-        "t0SpeechEndMs": 63184.76,
-        "t1BargeInOnsetMs": 59895.6,
-        "t2AudioHaltMs": 60253.63,
+        "t0SpeechEndMs": 46451.24,
+        "t1BargeInOnsetMs": 46442.61,
+        "t2AudioHaltMs": 46803.28,
         "t2HaltStatus": "stopped_unconfirmed",
-        "t3PartialSttMs": 63185.16,
-        "t4FinalSttMs": 65005.66,
-        "t5FirstTokenMs": 65006.03,
-        "t6FirstAudioFrameMs": 66775.42,
+        "t3PartialSttMs": 46451.57,
+        "t4FinalSttMs": 46867.85,
+        "t5FirstTokenMs": 46868.24,
+        "t6FirstAudioFrameMs": 49552.88,
         "deltasMs": {
-          "bargeInHaltMs": 358.03,
-          "sttFinalMs": 1820.9,
-          "llmFirstTokenMs": 0.37,
-          "ttsFirstFrameFromSpeechEndMs": 3590.66
+          "bargeInHaltMs": 360.67,
+          "sttFinalMs": 416.61,
+          "llmFirstTokenMs": 0.39,
+          "ttsFirstFrameFromSpeechEndMs": 3101.64
         }
       }
     },
@@ -153,21 +153,21 @@
       "wer": 0.7333,
       "cer": 0.2424,
       "telemetry": {
-        "turnId": "tlm_4ec6da36ab144337b7ebe20c",
+        "turnId": "tlm_bdbd451d41fe4ce18e23ed1e",
         "turnEpoch": 2,
-        "t0SpeechEndMs": 79109.26,
-        "t1BargeInOnsetMs": 73188.1,
-        "t2AudioHaltMs": 73548.97,
+        "t0SpeechEndMs": 51707.17,
+        "t1BargeInOnsetMs": 51697.18,
+        "t2AudioHaltMs": 52062.19,
         "t2HaltStatus": "stopped_unconfirmed",
-        "t3PartialSttMs": 79109.76,
-        "t4FinalSttMs": 80843.55,
-        "t5FirstTokenMs": 80844.13,
-        "t6FirstAudioFrameMs": 83456.41,
+        "t3PartialSttMs": 51707.59,
+        "t4FinalSttMs": 52219.08,
+        "t5FirstTokenMs": 52219.75,
+        "t6FirstAudioFrameMs": 56078.24,
         "deltasMs": {
-          "bargeInHaltMs": 360.87,
-          "sttFinalMs": 1734.29,
-          "llmFirstTokenMs": 0.58,
-          "ttsFirstFrameFromSpeechEndMs": 4347.15
+          "bargeInHaltMs": 365.01,
+          "sttFinalMs": 511.91,
+          "llmFirstTokenMs": 0.67,
+          "ttsFirstFrameFromSpeechEndMs": 4371.07
         }
       }
     },
@@ -180,21 +180,21 @@
       "wer": 0.7222,
       "cer": 0.1404,
       "telemetry": {
-        "turnId": "tlm_3698b252192b47b3b4f1f377",
+        "turnId": "tlm_42a511505e964be98199cb37",
         "turnEpoch": 4,
-        "t0SpeechEndMs": 106331.88,
-        "t1BargeInOnsetMs": 102731.26,
-        "t2AudioHaltMs": 103092.49,
+        "t0SpeechEndMs": 70863.23,
+        "t1BargeInOnsetMs": 70844.7,
+        "t2AudioHaltMs": 71202.74,
         "t2HaltStatus": "stopped_unconfirmed",
-        "t3PartialSttMs": 106332.27,
-        "t4FinalSttMs": 106779.04,
-        "t5FirstTokenMs": 106779.53,
-        "t6FirstAudioFrameMs": 109631.36,
+        "t3PartialSttMs": 70851.02,
+        "t4FinalSttMs": 74980.08,
+        "t5FirstTokenMs": 74482.6,
+        "t6FirstAudioFrameMs": 77535.99,
         "deltasMs": {
-          "bargeInHaltMs": 361.23,
-          "sttFinalMs": 447.16,
-          "llmFirstTokenMs": 0.49,
-          "ttsFirstFrameFromSpeechEndMs": 3299.48
+          "bargeInHaltMs": 358.04,
+          "sttFinalMs": 4116.85,
+          "llmFirstTokenMs": 0.97,
+          "ttsFirstFrameFromSpeechEndMs": 6672.76
         }
       }
     }
@@ -203,7 +203,7 @@
     "stunAuthenticated": true,
     "srtpEnabled": true,
     "iceState": "connected",
-    "firstAudioFrameMs": 1911.7,
+    "firstAudioFrameMs": 2065.83,
     "srtpFramesReceived": 6,
     "controlTurnTelemetryCount": 0
   },
@@ -216,7 +216,7 @@
       "5",
       "#"
     ],
-    "roundTripMs": 36.13,
+    "roundTripMs": 34.84,
     "transport": "udp-srtp-aes_cm_128_hmac_sha1_80"
   },
   "concurrency_12_sessions": {
@@ -224,9 +224,9 @@
     "wsCount": 4,
     "webrtcCount": 4,
     "sipSrtpCount": 4,
-    "wallTimeMs": 106.73,
-    "wsP50Ms": 70.41,
-    "wsP95Ms": 76.82,
+    "wallTimeMs": 92.29,
+    "wsP50Ms": 84.27,
+    "wsP95Ms": 90.27,
     "observedAudioHaltCount": 4,
     "postCloseActiveWs": 0,
     "postCloseActiveWebRtc": 0
@@ -285,16 +285,16 @@
     "rtl_toggle_ok": true,
     "theme_toggle_value": "light",
     "studio_populated_latency_stages": [
-      "136753.94 ms",
-      "136753.75 ms",
-      "136763.44 ms",
-      "136754.05 ms",
-      "136754.15 ms",
-      "136755.13 ms",
-      "136779.82 ms"
+      "108038.51 ms",
+      "108038.3 ms",
+      "108049.36 ms",
+      "108038.65 ms",
+      "108038.78 ms",
+      "108039.44 ms",
+      "108072.04 ms"
     ],
     "studio_webrtc_badge": "webrtc · PCMU",
-    "visible_interactive_controls_verified": 15,
+    "visible_interactive_controls_verified": 17,
     "dead_controls": 0,
     "console_error_count": 0,
     "page_error_count": 0,

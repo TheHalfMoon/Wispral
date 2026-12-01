@@ -318,6 +318,7 @@ export class RateLimiter {
   ) {}
 
   take(key: string): { allowed: boolean; remaining: number; retryAfterMs: number } {
+    if (this.buckets.size > 1000) this.prune();
     const time = this.now();
     const bucket = this.buckets.get(key);
     if (!bucket || bucket.resetAt <= time) {

@@ -7,7 +7,15 @@ import path from "node:path";
 import { test } from "node:test";
 import { ConversationEngine, silenceWav, silentLogger, newId, nowIso } from "@omalla/core";
 import type { Agent, Call } from "@omalla/core";
-import { DemoLlm, FasterWhisperStt, MockStt, resolveProviders } from "@omalla/providers";
+import {
+  DemoLlm,
+  FasterWhisperStt,
+  MockStt,
+  WispralCoreTts,
+  buildWispralCoreSpeakArgs,
+  resolveProviders,
+  shutdownFasterWhisperWorkers,
+} from "@omalla/providers";
 import {
   BoundedJitterBuffer,
   OmallaRuntime,
@@ -635,4 +643,39 @@ test("Auth rate limiter allows bursts of valid API requests while throttling inv
     await runtime.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("WispralCoreTts Clap CLI arg builder & FasterWhisperStt shutdown/abort safety", async () => {
+  const args = buildWispralCoreSpeakArgs("-dash-prefixed text", "/tmp/out.wav", {
+    voiceId: "catalog:wispral:ar-01",
+    language: "ar-SA",
+  });
+  assert.deepEqual(args, [
+    "speak",
+    "--output",
+    "/tmp/out.wav",
+    "--voice",
+    "catalog:wispral:ar-01",
+    "--lang",
+    "ar-SA",
+    "--",
+    "-dash-prefixed text",
+  ]);
+  const tts = new WispralCoreTts({
+    baseUrl: "http://127.0.0.1:9999",
+    fetchImpl: async () => new Response(silenceWav(480), { status: 200 }),
+  });
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(() => tts.synthesize("hi", { voiceId: "demo", signal: ac.signal }), /aborted/i);
+
+  // Queue two requests against a worker with nonexistent python binary and call shutdownFasterWhisperWorkers
+  const fw = new FasterWhisperStt({ pythonPath: "nonexistent-python-binary-xyz", modelPath: "tiny" });
+  const p1 = fw.transcribe(silenceWav(100));
+  const p2 = fw.transcribe(silenceWav(100));
+  await shutdownFasterWhisperWorkers();
+  await Promise.all([
+    assert.rejects(p1, /faster-whisper/),
+    assert.rejects(p2, /faster-whisper/),
+  ]);
 });
