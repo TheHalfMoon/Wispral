@@ -1,6 +1,6 @@
 # WispralBench — Founding Benchmark Contract
 
-**Status:** methodology candidate; no benchmark result exists yet
+**Status:** methodology contract; initial `MEASURED_LOCAL_HARNESS` results published in [`WISPRALBENCH_REPORT.md`](./WISPRALBENCH_REPORT.md) and [`wispralbench-latest.json`](./wispralbench-latest.json)
 
 WispralBench measures the parts of voice-agent control that ordinary word-error-rate benchmarks miss. It is intended first as Wispral's internal evidence harness and, only after methodology hardening, as a public benchmark for the broader ecosystem.
 
@@ -247,6 +247,6 @@ A README or launch claim derived from WispralBench requires:
 6. a statement of what the result does NOT prove;
 7. review that the marketing wording does not exceed the benchmark evidence.
 
-## 8. Founding non-results
+## 8. Founding baseline & scope boundary
 
-As of this document, WispralBench has run zero qualifying benchmark cells. There is no winning STT backend, latency result, accuracy result, compatibility result, or comparative superiority claim.
+At founding, WispralBench established this methodology contract before running any benchmark cells. Initial deterministic, cryptographic, DSP, Arabic, and protocol harness results (`MEASURED_LOCAL_HARNESS`) are recorded in [`WISPRALBENCH_REPORT.md`](./WISPRALBENCH_REPORT.md) and [`wispralbench-latest.json`](./wispralbench-latest.json), while external multi-speaker public STT WER corpora (`000B2`), human MOS listening panels, live paid PSTN carrier trunks, and live production CSAT remain explicitly marked `RELEASE_GATE_TARGET (NOT_MEASURED)`.

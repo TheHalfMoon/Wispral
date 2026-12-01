@@ -2,170 +2,93 @@
 
 # Wispral
 
-### Voice-native control for AI agents.
+### Independent Voice Intelligence Ecosystem by Halfmoon
 
-**Talk. Think aloud. Interrupt. Steer. Approve. Stay in the terminal.**
+**Local-first voice typing · AI audio production · Verified customer resolution · Programmable real-time voice & telephony**
 
 </div>
 
 ---
 
-Wispral is an open-source, local-first project exploring a universal voice control plane for AI coding agents.
+**Wispral** (built by **Halfmoon**) is a modular, zero-mandatory-cost voice intelligence platform spanning people, AI coding agents, creators, customer-experience teams, and telephony engineers.
 
-The goal is not to build another coding agent and not to turn speech into text for a focused input box. The goal is to make voice a trustworthy control surface around the agents developers already use: preserving session state, repository context, interruption, permissions, and visible user authority.
+Every product in the Wispral family runs **locally on user hardware** (`WisprSide`, `WisprStudio`) or **self-hosted on operator infrastructure** (`Klaint`, `Omalla`) without requiring a Wispral cloud account, mandatory paid AI inference, hosted desktop databases, or default telemetry.
 
-> [!IMPORTANT]
-> **Wispral is in the founding research and specification phase.** There is no installable product or supported-agent matrix yet. No latency, accuracy, compatibility, privacy, security, or superiority claim is considered established until reproducible evidence exists in this repository.
+## Official Product Family
 
-## The product thesis
+| Pillar | Repository / Path | License | Role & Qualified Capabilities |
+| --- | --- | --- | --- |
+| **Wispral Core & Connect** | [`crates/wispral-*`](./crates/) | `Apache-2.0` | 12 Rust crates (`contracts`, `journal`, `policy`, `arabic`, `audio`, `adaptive`, `context`, `memory`, `speech`, `live`, `bench`, `cli`), `wispral` CLI, zero-listener `stdio` MCP server, and `WispralBench`. |
+| **WisprSide** | [`TheHalfMoon/wisprside`](https://github.com/TheHalfMoon/wisprside) | `MIT` | Local-first cross-application voice typing, MTA UIA + `WM_RENDERFORMAT` target-bound delivery, 6 writing modes (`Dictation`, `Compose`, `Edit`, `Translate`, `Command`, `Aside`), 8 app profiles (`Terminal` auto-submit blocked), Arabic proclitic lexicon, fail-closed personal memory, and structured coding-agent control (`ACP` `stdio` + CLI adapters). |
+| **WisprStudio** | [`TheHalfMoon/wisprstudio`](https://github.com/TheHalfMoon/wisprstudio) | `AGPL-3.0-only` *(strictly isolated)* | Local-first AI voice & audio production, permissive default TTS (`Kokoro` / `Piper`), pure-DSP offline watermarking (`wispral-qim-v1`, `64.63 dB` SNR) + Ed25519 `.provenance.json` sidecars, 4-point `consent_epoch` verification & instant revocation, `127.0.0.1` `stdin` launch auth, Smart Fit dubbing guard, and Arabic proclitic pronunciation overrides. |
+| **Klaint** | [`services/klaint/`](./services/klaint/) | `Apache-2.0` | Self-hostable verified customer-resolution platform: out-of-process `klaint-broker` (Ed25519 single-use `<=60s` argument-bound capabilities, physical per-tenant SQLite WAL DBs, SHA-256 hash-chained Audit Log, idempotent Action Ledger), EN/AR Commitment Output Gate, 4-eyes Procedures compiler, 8-Stage Resolution Engine, Cited Tenant-ACL FTS5+RRF Knowledge, RTL/LTR Klaint Studio + `/widget`, and `tau2` DB-hash simulation (`11/11` scenarios). |
+| **Omalla** | [`services/omalla/`](./services/omalla/) | `Apache-2.0` | Self-hostable programmable real-time voice-agent & telephony platform (`Node >=24` `node:sqlite` WAL): `OM-T1..OM-T8` multi-tenant/ANI/raw-webhook/pinned-DNS-SSRF/JCS-idempotency/outbound-policy hardening, full-duplex `/v1/realtime/ws` + WebRTC ICE-lite/STUN/SRTP + 20 ms pacer + jitter buffer + `T0..T6` telemetry, RFC 3261 UDP/TCP/TLS (`sips:`) SIP + RFC 3550 RTP + RFC 4733 DTMF + RFC 3711/4568 SRTP + `127.0.0.1` loopback simulator, Omalla Studio live console, and TS/Python/Rust SDKs. |
 
-A mature Wispral interaction should eventually feel like this:
-
-```text
-You speak
-   │
-   ▼
-Wispral hears the raw utterance
-   │
-   ├── resolves repository entities
-   ├── preserves ambiguity and provenance
-   └── distinguishes action from tentative context
-   │
-   ▼
-Deterministic policy
-   │
-   ▼
-Structured agent session
-   │
-   ├── stream progress
-   ├── ask permission
-   ├── cancel
-   └── steer
-   │
-   ▼
-You remain in control
-```
-
-Wispral is designed around several ideas that the founding research must prove or falsify:
-
-- **Agent control, not dictation.** Voice should interact with agent lifecycle and permission semantics, not merely paste text.
-- **Repository-aware speech.** Paths, symbols, flags, packages, branches, and tests should be interpreted using bounded project context.
-- **Command vs. Aside.** Thinking aloud should be able to provide context without automatically authorizing execution.
-- **Interruptibility.** A user must be able to stop and redirect an active agent without waiting for it to finish.
-- **Agent neutrality.** The interaction model should survive changes in agent/model vendor.
-- **Local-first operation.** A useful core path should not require a Wispral cloud account.
-- **Open evidence.** Performance and compatibility claims should be independently reproducible.
-
-## Why this repository starts with research
-
-Voice-agent UX combines uncertain boundaries: audio capture, streaming speech recognition, technical vocabulary, turn detection, agent protocols, permissions, cancellation, repository context, privacy, and cross-platform behavior.
-
-Choosing a stack first and proving it later would optimize for familiarity instead of correctness.
-
-The initial program therefore follows two disciplines already developed in the broader TheHalfMoon ecosystem:
-
-- **SpecGrain:** recursively refine work until each executable unit is independently understandable, bounded, recoverable, and verifiable.
-- **Diffcipline:** proof before done; repository truth outranks narrative; risk changes verification rigor; benchmarks publish reproducible evidence.
-
-Wispral adopts those principles directly in its own constitution and repository rules rather than depending on either project at runtime.
-
-## Current frontier
-
-The active parent research program is **Specification 000 — Founding Research and Qualification**.
-
-Only its first near-term child is refined to execution level:
-
-**000A — ACP Capability and Representative-Agent Qualification**
-
-The purpose is to determine whether the Agent Client Protocol can provide the structured session, streaming, permission, and cancellation semantics Wispral needs before product code is shaped around it.
-
-Future research children remain intentionally coarse until earlier evidence arrives.
-
-## Program direction
-
-The current roadmap horizons are:
+## Architecture Overview
 
 ```text
-H0   founding research and qualification
-H1   minimal Rust voice runtime
-H2   first structured agent control
-H3   independent second-agent portability
-H4   developer context engine
-H5   Command / Aside semantics
-H6   interruption and steering
-H7   permission and trust plane
-H8   compatibility expansion
-H9   hands-free turn taking
-H10  selective voice output / duplex
-H11  SDK and extension model
-H12  cross-platform hardening and distribution
-H13  public WispralBench
-H14  v1 trust and compatibility contract
-H15  category expansion, only if the coding-agent thesis is proven
+                       ┌───────────────────────────────────────────────┐
+                       │                 Wispral Core                  │
+                       │  contracts · journal · policy · arabic · dsp  │
+                       │  adaptive · context · memory · speech · live  │
+                       └───────┬───────────────────────────────┬───────┘
+          Native Rust Crates   │                               │  JSON Schemas / JCS / Ed25519
+      ┌────────────────────────┴─────┐                   ┌─────┴────────────────────────┐
+      ▼                              ▼                   ▼                              ▼
+┌───────────┐                  ┌───────────┐       ┌───────────┐                  ┌───────────┐
+│ WisprSide │                  │  Wispral  │       │  Klaint   │◄──Voice Bridge──►│  Omalla   │
+│  Desktop  │                  │  Connect  │       │ CX Engine │                  │ Telephony │
+│   (MIT)   │                  │ (CLI/MCP) │       │(Apache-2) │                  │(Apache-2) │
+└───────────┘                  └───────────┘       └───────────┘                  └───────────┘
+
+                               ┌───────────────────────────────────┐
+                               │     WisprStudio (AGPL-3.0-only)   │
+                               │ Strictly isolated repo & runtime; │
+                               │ consumes public JSON schemas only │
+                               └───────────────────────────────────┘
 ```
 
-A horizon is not an implementation task. `specs/CURRENT.md` owns the executable frontier.
+## Quickstart & Health Checks
 
-## WispralBench
+See [`QUICKSTART.md`](./QUICKSTART.md) for step-by-step local and self-hosted installation, zero-paid-service demo workspaces, and `doctor` verification commands across all five pillars:
 
-Generic word error rate is not enough for developer voice control.
+```bash
+# 1. Wispral Core & Connect (Rust)
+cargo run -p wispral-cli -- doctor --json
+cargo run -p wispral-cli -- benchmark
 
-The founding benchmark contract is designed to measure:
+# 2. Klaint CX Platform (Python >=3.12)
+python -m pip install -e "services/klaint[dev]"
+klaint doctor --json
+klaint simulate --json
 
-- developer entity accuracy;
-- unsafe repository-entity false bindings;
-- repository-context value;
-- natural pause and end-of-turn behavior;
-- barge-in/cancellation stages;
-- end-to-end spoken-instruction latency;
-- local CPU/memory/model footprint;
-- per-agent capability rather than a misleading yes/no support badge;
-- clean-install to first successful voice turn.
+# 3. Omalla Real-Time Voice & Telephony (Node >=22.6; Node 24 LTS recommended)
+cd services/omalla && npm ci && npm run build
+node packages/cli/dist/bin.js doctor --json
+npm test
+```
 
-**No qualifying WispralBench result exists yet.**
+## Evidence Honesty & Qualification Status
 
-## Rust-first, evidence-selected
+Per [`AGENTS.md`](./AGENTS.md) §3 and [`CONSTITUTION.md`](./CONSTITUTION.md) Version 2.0.0, repository truth outranks narrative:
 
-Rust is the preferred product runtime for concurrency, cancellation, portability, memory safety, audio orchestration, and terminal-native distribution.
+- **Qualified In-Repository (`MEASURED_LOCAL_HARNESS` + GitHub Actions CI):** All 12 `Wispral Core` crates, `WisprSide`, `WisprStudio`, `Klaint`, and `Omalla` have passed automated unit/integration/security suites, contract conformance (`154` cases), WCAG contrast verification (`check_contrast.mjs`), Alibaba `ocr` (`v1.14.4`) diff review, and fresh-context 4-bar PStack code reviews (`0 must-fix`). Full measurements are published in [`docs/benchmarks/WISPRALBENCH_REPORT.md`](./docs/benchmarks/WISPRALBENCH_REPORT.md) and [`docs/benchmarks/wispralbench-latest.json`](./docs/benchmarks/wispralbench-latest.json).
+- **External Hardware / Corpus / Carrier Boundaries (`RELEASE_GATE_TARGET (NOT_MEASURED)`):** External multi-speaker public speech-recognition WER benchmarks (`000B2` remains frozen pending external corpus execution), human Mean Opinion Score (MOS) listening panels, live third-party PSTN carrier calls (requires operator SIP trunk/carrier credentials), and live production CSAT metrics are explicitly labeled `RELEASE_GATE_TARGET (NOT_MEASURED)` rather than fabricated from synthetic harnesses.
 
-That preference is not permission to choose every dependency up front. Speech engines, audio primitives, protocol SDKs, PTY libraries, parsers, and other dependencies must be selected through explicit capability/licensing/maintenance evidence.
+## Canonical Authority & Governance
 
-Other languages or native libraries may be used behind bounded interfaces when they provide a materially better engineering boundary.
+Read in this order before modifying the ecosystem:
 
-## Repository authority
+1. [`AGENTS.md`](./AGENTS.md) — repository engineering and evidence rules
+2. [`CONSTITUTION.md`](./CONSTITUTION.md) — Wispral Platform Constitution (v2.0.0)
+3. [`docs/canonical/EXECUTION_REGISTRY.md`](./docs/canonical/EXECUTION_REGISTRY.md) — live multi-wave PR, review, and commit ledger
+4. [`docs/canonical/ACCEPTANCE_MATRIX.md`](./docs/canonical/ACCEPTANCE_MATRIX.md) — requirement-by-requirement qualification matrix
+5. [`docs/architecture/WISPRAL_ECOSYSTEM_ARCHITECTURE_V2.md`](./docs/architecture/WISPRAL_ECOSYSTEM_ARCHITECTURE_V2.md) — EGM-hardened ecosystem architecture
+6. [`docs/engineering/WISPRAL_SECURITY_ARCHITECTURE.md`](./docs/engineering/WISPRAL_SECURITY_ARCHITECTURE.md) — threat model (`SI-1..SI-9`, `KL-T*`, `OM-T1..OM-T8`)
+7. [`docs/benchmarks/WISPRALBENCH_REPORT.md`](./docs/benchmarks/WISPRALBENCH_REPORT.md) — reproducible `WispralBench` measurements
 
-Read in this order before changing the project:
+## License & Provenance Isolation
 
-1. [`AGENTS.md`](./AGENTS.md)
-2. [`CONSTITUTION.md`](./CONSTITUTION.md)
-3. [`docs/canonical/CURRENT_STATE.md`](./docs/canonical/CURRENT_STATE.md)
-4. [`docs/canonical/ARCHITECTURE_INVARIANTS.md`](./docs/canonical/ARCHITECTURE_INVARIANTS.md)
-5. [`docs/canonical/PROGRAM_ROADMAP.md`](./docs/canonical/PROGRAM_ROADMAP.md)
-6. [`specs/CURRENT.md`](./specs/CURRENT.md)
-7. the complete active specification authority chain
-
-Supporting foundations:
-
-- [`docs/research/FOUNDING_RESEARCH.md`](./docs/research/FOUNDING_RESEARCH.md)
-- [`docs/benchmarks/WISPRALBENCH.md`](./docs/benchmarks/WISPRALBENCH.md)
-- [`docs/security/THREAT_MODEL.md`](./docs/security/THREAT_MODEL.md)
-- [`docs/strategy/CATEGORY_AND_ADOPTION.md`](./docs/strategy/CATEGORY_AND_ADOPTION.md)
-- [`Klaint competitor REA (2026-11-18)`](./research/rea/2026-11-18/klaint-competitors/README.md) — non-canonical research, source/licence inventory, architecture reconciliation, and agent handoff
-
-## Ambition
-
-The project is being designed for category-scale open-source adoption. GitHub Trending leadership, a world-class contributor community, and 200k+ stars are legitimate ambitions.
-
-They are not engineering acceptance criteria.
-
-Wispral will earn the right to make strong claims only through a product that feels obvious after use and evidence that survives independent challenge.
-
-## Contributing
-
-The project is not yet accepting broad implementation work because foundational choices are still under qualification. Research reproductions, source corrections, benchmark-methodology criticism, accessibility input, protocol expertise, and security review will become valuable contribution surfaces as the founding authority becomes canonical.
-
-Do not submit production architecture or large feature implementations ahead of the active specification frontier.
-
-## License
-
-License selection is intentionally part of Specification 000 dependency/provenance work. No license choice is implied until a canonical decision is recorded.
+- **`TheHalfMoon/Wispral`** (`Wispral Core`, `Wispral Connect`, `Klaint`, `Omalla`): [`Apache-2.0`](./LICENSE) with full donor provenance in [`NOTICE`](./NOTICE).
+- **`TheHalfMoon/wisprside`** (`WisprSide`): `MIT` (adapts `cjpais/Handy` under MIT with preserved attribution).
+- **`TheHalfMoon/wisprstudio`** (`WisprStudio`): `AGPL-3.0-only` (adapts `debpalash/VoiceStudio` under AGPL-3.0-only in a strictly isolated repository; zero `AGPL-3.0` or `FSL-1.1-MIT` code enters `Wispral` or `wisprside`, verified by [`scripts/identity_census.py`](./scripts/identity_census.py)).
