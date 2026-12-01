@@ -22,6 +22,7 @@ import {
   WispralCoreStt,
   WispralCoreTts,
 } from "./local-and-byok.js";
+import { FasterWhisperStt } from "./faster-whisper.js";
 import { DemoLlm, MockStt, MockTts } from "./mock.js";
 import { OpenAiCompatibleLlm } from "./openai-compatible.js";
 import { SapiStt, SapiTts } from "./sapi.js";
@@ -202,6 +203,21 @@ async function buildOneStt(ref: TranscriberRef, context: ProviderContext): Promi
         ...(ref.model ? { model: ref.model } : {}),
         ...(context.fetchImpl ? { fetchImpl: context.fetchImpl } : {}),
       });
+    case "faster-whisper": {
+      if (ref.model !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/.test(ref.model)) {
+        throw new OmallaError("validation", "invalid faster-whisper model identifier", 400);
+      }
+      const modelPath =
+        ref.model === "base"
+          ? (process.env.FASTER_WHISPER_MODEL_BASE ?? process.env.FASTER_WHISPER_MODEL)
+          : ref.model === "tiny"
+            ? (process.env.FASTER_WHISPER_MODEL_TINY ?? process.env.FASTER_WHISPER_MODEL)
+            : process.env.FASTER_WHISPER_MODEL;
+      return new FasterWhisperStt({
+        ...(modelPath ? { modelPath } : {}),
+        ...(ref.language ? { language: ref.language } : {}),
+      });
+    }
     case "wispral-core":
       return new WispralCoreStt({
         ...(ref.baseUrl ? { baseUrl: ref.baseUrl } : {}),
@@ -247,6 +263,7 @@ const LOCAL_PROVIDERS = new Set([
   "piper",
   "whisper",
   "whisper.cpp",
+  "faster-whisper",
   "wispral-core",
   "ollama",
   "local",

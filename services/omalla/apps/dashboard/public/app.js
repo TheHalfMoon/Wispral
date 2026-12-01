@@ -277,8 +277,9 @@ function route() {
   clearInterval(state.refreshTimer);
   closeSocket();
   if (state.view !== "studio") teardownStudioSession();
-  $("#main").replaceChildren();
-  VIEWS[state.view]();
+  const slot = el("div", { style: "display:contents" });
+  $("#main").replaceChildren(slot);
+  VIEWS[state.view](slot);
 }
 
 window.addEventListener("hashchange", route);
@@ -299,8 +300,7 @@ function closeSocket() {
 /* overview                                                            */
 /* ------------------------------------------------------------------ */
 
-async function renderOverview() {
-  const main = $("#main");
+async function renderOverview(main = $("#main")) {
   main.append(el("div", { class: "page-head" },
     el("div", {},
       el("h1", { dir: "auto", text: t("nav.overview") }),
@@ -377,6 +377,7 @@ async function renderOverview() {
 
   main.append(el("div", { class: "grid cols-2" }, recent, automation));
 
+  if (!main.isConnected) return;
   state.refreshTimer = setInterval(() => {
     if (state.view === "overview") route();
   }, 15000);
@@ -415,8 +416,7 @@ function teardownStudioSession() {
   }
 }
 
-async function renderStudio() {
-  const main = $("#main");
+async function renderStudio(main = $("#main")) {
   const [agents, sipStatus] = await Promise.all([
     api("/v1/agents"),
     api("/v1/telephony/sip/status"),
@@ -525,7 +525,9 @@ async function renderStudio() {
           renderLatencyCards(latencyContainer, state.studio.lastTelemetry);
         }
       }).catch((err) => toast(err.message, true));
+      return;
     }
+    toast("Connect Duplex WS or WebRTC first.", true);
   };
 
   const connectWsBtn = el("button", {
@@ -814,8 +816,7 @@ function playOutboundFrame(bytes, codec) {
 /* Agents & Immutable Version Rollback UI                              */
 /* ------------------------------------------------------------------ */
 
-async function renderAgents() {
-  const main = $("#main");
+async function renderAgents(main = $("#main")) {
   const agents = await api("/v1/agents");
   state.cache.agents = agents;
 
@@ -912,10 +913,9 @@ async function renderAgents() {
 /* calls                                                               */
 /* ------------------------------------------------------------------ */
 
-async function renderCalls() {
-  const main = $("#main");
+async function renderCalls(main = $("#main")) {
   const callId = state.route[0];
-  if (callId) return renderCallDetail(callId);
+  if (callId) return renderCallDetail(callId, main);
 
   main.append(el("div", { class: "page-head" },
     el("div", {}, el("h1", { dir: "auto", text: t("nav.calls") }), el("p", { class: "sub", text: "Simulated, Realtime WS/WebRTC, and carrier conversations with live transcripts." })),
@@ -1000,8 +1000,7 @@ function openNewCall() {
   dialog.showModal();
 }
 
-async function renderCallDetail(callId) {
-  const main = $("#main");
+async function renderCallDetail(callId, main = $("#main")) {
   const call = await api(`/v1/calls/${callId}`);
   const live = call.status === "in_progress" || call.status === "ringing";
 
@@ -1078,7 +1077,7 @@ async function renderCallDetail(callId) {
 
   main.append(el("div", { class: "grid", style: "grid-template-columns: minmax(0,1.6fr) minmax(280px,0.9fr)" }, transcriptCard, side));
 
-  if (live) connectCallSocket(call.id, transcript);
+  if (live && main.isConnected) connectCallSocket(call.id, transcript);
 }
 
 function signalRow(label, value) {
@@ -1146,10 +1145,9 @@ function connectCallSocket(callId, transcript) {
 /* workflows + version rollback                                        */
 /* ------------------------------------------------------------------ */
 
-async function renderWorkflows() {
-  const main = $("#main");
+async function renderWorkflows(main = $("#main")) {
   const runId = state.route[0];
-  if (runId) return renderRunDetail(runId);
+  if (runId) return renderRunDetail(runId, main);
 
   main.append(el("div", { class: "page-head" },
     el("div", {}, el("h1", { dir: "auto", text: t("nav.workflows") }), el("p", { class: "sub", text: "Native automation, n8n import/export, immutable versions, and 1-click rollback." })),
@@ -1323,8 +1321,7 @@ function openRun(workflow) {
   dialog.showModal();
 }
 
-async function renderRunDetail(runId) {
-  const main = $("#main");
+async function renderRunDetail(runId, main = $("#main")) {
   const runs = await api("/v1/runs");
   const run = runs.find((candidate) => candidate.id === runId);
   if (!run) {
@@ -1364,8 +1361,7 @@ async function renderRunDetail(runId) {
 /* automations                                                         */
 /* ------------------------------------------------------------------ */
 
-async function renderAutomations() {
-  const main = $("#main");
+async function renderAutomations(main = $("#main")) {
   const tab = state.route[0] ?? "tasks";
   main.append(el("div", { class: "page-head" },
     el("div", {}, el("h1", { dir: "auto", text: t("nav.automations") }), el("p", { class: "sub", text: "Tasks, bookings, contacts and escalations created by voice agents and workflows." })),
@@ -1457,8 +1453,7 @@ async function renderAutomations() {
 /* telephony & SIP status monitor                                      */
 /* ------------------------------------------------------------------ */
 
-async function renderTelephony() {
-  const main = $("#main");
+async function renderTelephony(main = $("#main")) {
   const tab = state.route[0] ?? "numbers";
 
   main.append(el("div", { class: "page-head" },
@@ -1729,8 +1724,7 @@ async function renderProviders(main) {
 /* settings                                                            */
 /* ------------------------------------------------------------------ */
 
-async function renderSettings() {
-  const main = $("#main");
+async function renderSettings(main = $("#main")) {
   main.append(el("div", { class: "page-head" },
     el("div", {}, el("h1", { dir: "auto", text: t("nav.settings") }), el("p", { class: "sub", text: "Encrypted BYOK credentials and tenant outbound policy." })),
   ));

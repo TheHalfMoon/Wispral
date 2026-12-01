@@ -10,6 +10,7 @@ import {
   estimateSpeechDurationMs,
   isArabicLocale,
   normalizeArabicText,
+  wavDurationMs,
 } from "@omalla/core";
 import type {
   LlmDelta,
@@ -233,10 +234,14 @@ export class PiperTts implements TtsProvider {
     assertSafeIdentifier(options.voiceId, "voiceId");
     assertSafeIdentifier(options.language, "language");
     const bin = this.options.binaryPath ?? process.env.PIPER_BIN;
-    const modelPath = this.options.modelPath ?? process.env.PIPER_MODEL;
+    const arabicRequested = isArabicLocale(options.language) || containsArabic(text);
+    const modelPath =
+      this.options.modelPath ??
+      (arabicRequested ? process.env.PIPER_MODEL_AR : undefined) ??
+      process.env.PIPER_MODEL;
 
     if (bin && modelPath && !this.options.baseUrl) {
-      return this.synthesizeCli(bin, modelPath, text);
+      return this.synthesizeCli(bin, modelPath, text, options.signal);
     }
 
     const fetchImpl = this.options.fetchImpl ?? fetch;
@@ -260,10 +265,16 @@ export class PiperTts implements TtsProvider {
       throw new OmallaError("provider_error", `Piper TTS server returned ${response.status}`, 502);
     }
     const data = new Uint8Array(await response.arrayBuffer());
-    return { data, mimeType: "audio/wav", durationMs: estimateSpeechDurationMs(text) };
+    return { data, mimeType: "audio/wav", durationMs: wavDurationMs(data) || estimateSpeechDurationMs(text) };
   }
 
-  private async synthesizeCli(bin: string, modelPath: string, text: string): Promise<SynthesizedAudio> {
+  private async synthesizeCli(
+    bin: string,
+    modelPath: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<SynthesizedAudio> {
+    if (signal?.aborted) throw abortError();
     const dir = await mkdtemp(path.join(tmpdir(), "omalla-piper-"));
     const outPath = path.join(dir, "out.wav");
     try {
@@ -271,16 +282,17 @@ export class PiperTts implements TtsProvider {
         const child = execFile(
           bin,
           ["--model", modelPath, "--output_file", outPath],
-          { timeout: 20_000, windowsHide: true },
+          { timeout: 20_000, windowsHide: true, ...(signal ? { signal } : {}) },
           (error) => {
             if (error) reject(error);
             else resolve();
           },
         );
+        child.stdin?.on("error", () => {});
         child.stdin?.end(`${text}\n`, "utf8");
       });
       const data = new Uint8Array(await readFile(outPath));
-      return { data, mimeType: "audio/wav", durationMs: estimateSpeechDurationMs(text) };
+      return { data, mimeType: "audio/wav", durationMs: wavDurationMs(data) || estimateSpeechDurationMs(text) };
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
@@ -367,6 +379,25 @@ export class WispralCoreStt implements SttProvider {
   }
 }
 
+/**
+ * Builds Clap-compatible positional + flag arguments for `wispral speak`.
+ */
+export function buildWispralCoreSpeakArgs(
+  text: string,
+  outPath: string,
+  options: Partial<Pick<TtsOptions, "voiceId" | "language">> = {},
+): string[] {
+  return [
+    "speak",
+    "--output",
+    outPath,
+    ...(options.voiceId ? ["--voice", options.voiceId] : []),
+    ...(options.language ? ["--lang", options.language] : []),
+    "--",
+    text,
+  ];
+}
+
 export class WispralCoreTts implements TtsProvider {
   readonly id = "wispral-core";
 
@@ -389,11 +420,11 @@ export class WispralCoreTts implements TtsProvider {
       try {
         await execFileAsync(
           bin,
-          ["synthesize", "--voice", options.voiceId, "--text", text, "--output", outPath],
-          { timeout: 20_000, windowsHide: true },
+          buildWispralCoreSpeakArgs(text, outPath, options),
+          { timeout: 20_000, windowsHide: true, ...(options.signal ? { signal: options.signal } : {}) },
         );
         const data = new Uint8Array(await readFile(outPath));
-        return { data, mimeType: "audio/wav", durationMs: estimateSpeechDurationMs(text) };
+        return { data, mimeType: "audio/wav", durationMs: wavDurationMs(data) || estimateSpeechDurationMs(text) };
       } finally {
         await rm(dir, { recursive: true, force: true }).catch(() => {});
       }

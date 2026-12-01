@@ -318,6 +318,7 @@ export class RateLimiter {
   ) {}
 
   take(key: string): { allowed: boolean; remaining: number; retryAfterMs: number } {
+    if (this.buckets.size > 1000) this.prune();
     const time = this.now();
     const bucket = this.buckets.get(key);
     if (!bucket || bucket.resetAt <= time) {
@@ -326,6 +327,20 @@ export class RateLimiter {
     }
     bucket.count += 1;
     const allowed = bucket.count <= this.limit;
+    return {
+      allowed,
+      remaining: Math.max(0, this.limit - bucket.count),
+      retryAfterMs: allowed ? 0 : Math.max(0, bucket.resetAt - time),
+    };
+  }
+
+  peek(key: string): { allowed: boolean; remaining: number; retryAfterMs: number } {
+    const time = this.now();
+    const bucket = this.buckets.get(key);
+    if (!bucket || bucket.resetAt <= time) {
+      return { allowed: true, remaining: this.limit, retryAfterMs: 0 };
+    }
+    const allowed = bucket.count < this.limit;
     return {
       allowed,
       remaining: Math.max(0, this.limit - bucket.count),

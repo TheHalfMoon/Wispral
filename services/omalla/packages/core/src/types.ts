@@ -152,6 +152,7 @@ export interface TranscriberRef {
     | "loopback"
     | "wispral-core"
     | "sapi"
+    | "faster-whisper"
     | "whisper"
     | "whisper.cpp"
     | "deepgram"
