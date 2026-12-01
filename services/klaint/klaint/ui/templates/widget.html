@@ -104,7 +104,7 @@
         const res = await fetch("/api/v1/widget/escalate", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Klaint-Customer-Token": customerToken },
-          body: "{}"
+          body: JSON.stringify({ language: lang })
         });
         const data = await res.json();
         document.getElementById("handoff-badge").textContent = lang === "ar" ? "ينضم أحد المختصين" : "A team member is joining";

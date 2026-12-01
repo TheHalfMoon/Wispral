@@ -516,9 +516,12 @@ class _KlaintRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/v1/widget/escalate":
                 cust_token = self.headers.get("X-Klaint-Customer-Token", "")
                 session = app.customer_auth.verify_token(cust_token)
+                body = self._read_json_body()
+                req_lang = str(body.get("language") or session.language or "en")
+                escalate_prompt = "أريد التحدث مع موظف بشري" if req_lang.startswith("ar") else "Talk to a human specialist"
                 turn_res = app.resolution.resolve_turn(
                     session=session,
-                    customer_text="Talk to a human specialist",
+                    customer_text=escalate_prompt,
                 )
                 self._send_json(
                     HTTPStatus.OK,

@@ -1128,6 +1128,11 @@ class ResolutionEngine:
                         "UPDATE conversations SET status = 'resolved', updated_at = ? WHERE conversation_id = ?",
                         (iso_utc(), conversation_id),
                     )
+                elif resolution_status == "escalated":
+                    conn.execute(
+                        "UPDATE conversations SET status = 'escalated', updated_at = ? WHERE conversation_id = ?",
+                        (iso_utc(), conversation_id),
+                    )
                 db.append_audit(
                     event_kind="turn_resolved",
                     actor="resolution_engine",

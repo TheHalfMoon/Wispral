@@ -56,7 +56,7 @@ MAX_HTTP_BODY_BYTES = 1 * 1024 * 1024
 
 _EXTERNAL_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS ext_orders (
-    order_id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL,
     tenant_id TEXT NOT NULL,
     customer_id TEXT NOT NULL,
     status TEXT NOT NULL,
@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS ext_orders (
     version INTEGER NOT NULL DEFAULT 1,
     items_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL,
-    last_idempotency_key TEXT
+    last_idempotency_key TEXT,
+    PRIMARY KEY (tenant_id, order_id)
 );
 
 CREATE TABLE IF NOT EXISTS ext_refunds (
@@ -83,7 +84,7 @@ CREATE TABLE IF NOT EXISTS ext_refunds (
 );
 
 CREATE TABLE IF NOT EXISTS ext_shipments (
-    shipment_id TEXT PRIMARY KEY,
+    shipment_id TEXT NOT NULL,
     tenant_id TEXT NOT NULL,
     customer_id TEXT NOT NULL,
     order_id TEXT NOT NULL,
@@ -94,11 +95,12 @@ CREATE TABLE IF NOT EXISTS ext_shipments (
     tracking_code TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL,
-    last_idempotency_key TEXT
+    last_idempotency_key TEXT,
+    PRIMARY KEY (tenant_id, shipment_id)
 );
 
 CREATE TABLE IF NOT EXISTS ext_bookings (
-    booking_id TEXT PRIMARY KEY,
+    booking_id TEXT NOT NULL,
     tenant_id TEXT NOT NULL,
     customer_id TEXT NOT NULL,
     service_name TEXT NOT NULL,
@@ -108,11 +110,12 @@ CREATE TABLE IF NOT EXISTS ext_bookings (
     status TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL,
-    last_idempotency_key TEXT
+    last_idempotency_key TEXT,
+    PRIMARY KEY (tenant_id, booking_id)
 );
 
 CREATE TABLE IF NOT EXISTS ext_accounts (
-    account_id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
     tenant_id TEXT NOT NULL,
     customer_id TEXT NOT NULL,
     email TEXT NOT NULL,
@@ -121,7 +124,8 @@ CREATE TABLE IF NOT EXISTS ext_accounts (
     tier TEXT NOT NULL DEFAULT 'standard',
     version INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL,
-    last_idempotency_key TEXT
+    last_idempotency_key TEXT,
+    PRIMARY KEY (tenant_id, account_id)
 );
 
 CREATE TABLE IF NOT EXISTS ext_faults (
@@ -429,8 +433,8 @@ class ExternalBusinessStore:
                             (refund_id, tenant_id, customer_id, order_id, amount_cents, str(order["currency"]), reason, idempotency_key, now),
                         )
                         conn.execute(
-                            "UPDATE ext_orders SET status = 'refunded', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE order_id = ?",
-                            (now, idempotency_key, order_id),
+                            "UPDATE ext_orders SET status = 'refunded', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND order_id = ?",
+                            (now, idempotency_key, tenant_id, order_id),
                         )
                         result = {
                             "refund_id": refund_id,
@@ -456,8 +460,8 @@ class ExternalBusinessStore:
                         return HTTPStatus.CONFLICT, {"error_type": "ConnectorConflictError", "error": f"Order {order_id!r} cannot be cancelled from state {order['status']!r}"}
                     else:
                         conn.execute(
-                            "UPDATE ext_orders SET status = 'cancelled', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE order_id = ?",
-                            (now, idempotency_key, order_id),
+                            "UPDATE ext_orders SET status = 'cancelled', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND order_id = ?",
+                            (now, idempotency_key, tenant_id, order_id),
                         )
                         result = {"order_id": order_id, "status": "cancelled", "idempotency_key": idempotency_key}
 
@@ -470,10 +474,11 @@ class ExternalBusinessStore:
                     ).fetchone()
                     if ship is None:
                         return HTTPStatus.FORBIDDEN, {"error_type": "AuthorityViolationError", "error": f"Shipment {shipment_id!r} does not belong to {customer_id!r}"}
-                    conn.execute(
-                        "UPDATE ext_shipments SET expedited = 1, status = 'expedited', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE shipment_id = ?",
-                        (now, idempotency_key, shipment_id),
-                    )
+                    if ship["last_idempotency_key"] != idempotency_key:
+                        conn.execute(
+                            "UPDATE ext_shipments SET expedited = 1, status = 'expedited', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND shipment_id = ?",
+                            (now, idempotency_key, tenant_id, shipment_id),
+                        )
                     result = {"shipment_id": shipment_id, "status": "expedited", "expedited": True}
 
             elif tool == "bookings.reschedule_booking":
@@ -486,10 +491,11 @@ class ExternalBusinessStore:
                     ).fetchone()
                     if bkg is None:
                         return HTTPStatus.FORBIDDEN, {"error_type": "AuthorityViolationError", "error": f"Booking {booking_id!r} does not belong to {customer_id!r}"}
-                    conn.execute(
-                        "UPDATE ext_bookings SET slot_iso = ?, status = 'rescheduled', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE booking_id = ?",
-                        (new_slot_iso, now, idempotency_key, booking_id),
-                    )
+                    if bkg["last_idempotency_key"] != idempotency_key:
+                        conn.execute(
+                            "UPDATE ext_bookings SET slot_iso = ?, status = 'rescheduled', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND booking_id = ?",
+                            (new_slot_iso, now, idempotency_key, tenant_id, booking_id),
+                        )
                     result = {"booking_id": booking_id, "slot_iso": new_slot_iso, "status": "rescheduled"}
 
             elif tool == "bookings.cancel_booking":
@@ -501,11 +507,16 @@ class ExternalBusinessStore:
                     ).fetchone()
                     if bkg is None:
                         return HTTPStatus.FORBIDDEN, {"error_type": "AuthorityViolationError", "error": f"Booking {booking_id!r} does not belong to {customer_id!r}"}
-                    conn.execute(
-                        "UPDATE ext_bookings SET status = 'cancelled', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE booking_id = ?",
-                        (now, idempotency_key, booking_id),
-                    )
-                    result = {"booking_id": booking_id, "status": "cancelled"}
+                    if bkg["last_idempotency_key"] == idempotency_key:
+                        result = {"booking_id": booking_id, "status": str(bkg["status"])}
+                    elif str(bkg["status"]) == "cancelled":
+                        return HTTPStatus.CONFLICT, {"error_type": "ConnectorConflictError", "error": f"Booking {booking_id!r} is already cancelled"}
+                    else:
+                        conn.execute(
+                            "UPDATE ext_bookings SET status = 'cancelled', version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND booking_id = ?",
+                            (now, idempotency_key, tenant_id, booking_id),
+                        )
+                        result = {"booking_id": booking_id, "status": "cancelled"}
 
             elif tool == "accounts.unlock_account":
                 account_id = str(args["account_id"])
@@ -516,10 +527,11 @@ class ExternalBusinessStore:
                     ).fetchone()
                     if acc is None:
                         return HTTPStatus.FORBIDDEN, {"error_type": "AuthorityViolationError", "error": f"Account {account_id!r} does not belong to {customer_id!r}"}
-                    conn.execute(
-                        "UPDATE ext_accounts SET locked = 0, version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE account_id = ?",
-                        (now, idempotency_key, account_id),
-                    )
+                    if acc["last_idempotency_key"] != idempotency_key:
+                        conn.execute(
+                            "UPDATE ext_accounts SET locked = 0, version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND account_id = ?",
+                            (now, idempotency_key, tenant_id, account_id),
+                        )
                     result = {"account_id": account_id, "locked": False, "status": "unlocked"}
 
             elif tool == "accounts.reset_mfa":
@@ -536,8 +548,8 @@ class ExternalBusinessStore:
                     else:
                         new_count = int(acc["mfa_reset_count"]) + 1
                         conn.execute(
-                            "UPDATE ext_accounts SET mfa_reset_count = ?, version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE account_id = ?",
-                            (new_count, now, idempotency_key, account_id),
+                            "UPDATE ext_accounts SET mfa_reset_count = ?, version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND account_id = ?",
+                            (new_count, now, idempotency_key, tenant_id, account_id),
                         )
                     result = {"account_id": account_id, "mfa_reset_count": new_count, "status": "mfa_reset"}
 
@@ -553,15 +565,16 @@ class ExternalBusinessStore:
                     ).fetchone()
                     if acc is None:
                         return HTTPStatus.FORBIDDEN, {"error_type": "AuthorityViolationError", "error": f"Account {account_id!r} does not belong to {customer_id!r}"}
-                    conn.execute(
-                        "UPDATE ext_accounts SET email = ?, version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE account_id = ?",
-                        (new_email, now, idempotency_key, account_id),
-                    )
+                    if acc["last_idempotency_key"] != idempotency_key:
+                        conn.execute(
+                            "UPDATE ext_accounts SET email = ?, version = version + 1, updated_at = ?, last_idempotency_key = ? WHERE tenant_id = ? AND account_id = ?",
+                            (new_email, now, idempotency_key, tenant_id, account_id),
+                        )
                     result = {"account_id": account_id, "email": new_email, "status": "email_updated"}
             else:
                 return HTTPStatus.BAD_REQUEST, {"error_type": "KlaintError", "error": f"Unsupported mutation tool {tool!r}"}
-        except KeyError as exc:
-            return HTTPStatus.BAD_REQUEST, {"error_type": "KlaintError", "error": f"Missing required arg: {exc}"}
+        except (KeyError, TypeError, ValueError) as exc:
+            return HTTPStatus.BAD_REQUEST, {"error_type": "KlaintError", "error": f"Invalid or missing mutation arg: {exc}"}
 
         if fault == "timeout_after_commit":
             return HTTPStatus.GATEWAY_TIMEOUT, {
@@ -800,7 +813,7 @@ class _ExternalHandler(BaseHTTPRequestHandler):
                     args=dict(body.get("args") or {}),
                 )
                 self._send_json(HTTPStatus.OK, out)
-            except (KlaintError, KeyError, TypeError) as exc:
+            except (KlaintError, KeyError, TypeError, ValueError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": type(exc).__name__, "error": str(exc)})
             return
 
@@ -819,7 +832,7 @@ class _ExternalHandler(BaseHTTPRequestHandler):
                     args=dict(body.get("args") or {}),
                     idempotency_key=str(body["idempotency_key"]),
                 )
-            except (KlaintError, KeyError, TypeError) as exc:
+            except (KlaintError, KeyError, TypeError, ValueError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error_type": type(exc).__name__, "error": str(exc)})
                 return
             self._send_json(status, payload)

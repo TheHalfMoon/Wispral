@@ -48,16 +48,18 @@ FORBIDDEN_HOST_SUBSTRINGS = (
 )
 
 
-def _find_chromium_executable() -> Path:
-    browsers_root = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", r"D:\Wispral-Master\pw-browsers"))
-    if browsers_root.exists():
-        matches = sorted(browsers_root.glob("chromium-*/chrome-win*/chrome.exe"))
-        if matches:
-            return matches[-1]
-        linux_matches = sorted(browsers_root.glob("chromium-*/chrome-linux*/chrome"))
-        if linux_matches:
-            return linux_matches[-1]
-    raise FileNotFoundError(f"Chromium binary not found under {browsers_root}")
+def _find_chromium_executable() -> Path | None:
+    env_root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if env_root:
+        browsers_root = Path(env_root)
+        if browsers_root.exists():
+            matches = sorted(browsers_root.glob("chromium-*/chrome-win*/chrome.exe"))
+            if matches:
+                return matches[-1]
+            linux_matches = sorted(browsers_root.glob("chromium-*/chrome-linux*/chrome"))
+            if linux_matches:
+                return linux_matches[-1]
+    return None
 
 
 def _run_playwright_ui_qualification(work_root: Path) -> dict[str, Any]:
@@ -104,7 +106,10 @@ def _run_playwright_ui_qualification(work_root: Path) -> dict[str, Any]:
 
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, executable_path=str(chrome_exe))
+            launch_kwargs: dict[str, Any] = {"headless": True}
+            if chrome_exe is not None:
+                launch_kwargs["executable_path"] = str(chrome_exe)
+            browser = p.chromium.launch(**launch_kwargs)
             context = browser.new_context(viewport={"width": 1280, "height": 840})
             page = context.new_page()
             page.on("console", _on_console)
@@ -202,6 +207,10 @@ def _run_playwright_ui_qualification(work_root: Path) -> dict[str, Any]:
             widget_page.click("#talk-to-person-btn")
             widget_page.wait_for_function(
                 "() => (document.getElementById('handoff-badge')?.textContent || '').includes('المختصين')",
+                timeout=5000,
+            )
+            widget_page.wait_for_function(
+                "() => /[\\u0600-\\u06FF]/.test((Array.from(document.querySelectorAll('.msg-agent')).pop()?.textContent) || '')",
                 timeout=5000,
             )
             checks["widget_rtl_and_handoff"] = widget_rtl == "rtl"
