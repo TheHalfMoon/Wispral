@@ -3,6 +3,7 @@
 **Generated:** `2026-11-27`
 **Methodology Contract:** [`docs/benchmarks/WISPRALBENCH.md`](./WISPRALBENCH.md)
 **Machine-Readable Artifact:** [`docs/benchmarks/wispralbench-latest.json`](./wispralbench-latest.json)
+**Wave 8–13 Real-Hardware Qualification (`WB-REAL`):** [`docs/benchmarks/real_qual/WB-REAL-REPORT.md`](./real_qual/WB-REAL-REPORT.md) | [`docs/benchmarks/real_qual/wb-real-summary.json`](./real_qual/wb-real-summary.json)
 **Authority:** [`AGENTS.md`](../../AGENTS.md) §3 ("Proof before done") & [`CONSTITUTION.md`](../../CONSTITUTION.md) v2.0.0
 
 ---
@@ -119,3 +120,16 @@ Executed via [`scripts/identity_census.py`](../../scripts/identity_census.py) ac
 | Human Mean Opinion Score (MOS) double-blind listening panels for TTS/cloning | **NOT RUN** | `RELEASE_GATE_TARGET (NOT_MEASURED)` |
 | Live third-party PSTN carrier interoperability over paid SIP trunks | **OPERATOR-SUPPLIED CREDENTIALS REQUIRED** | `RELEASE_GATE_TARGET (NOT_MEASURED)` |
 | Live production customer-support CSAT / deflection rates | **SYNTHETIC `tau2` ONLY (`synthetic_disclosure = true`)** | `RELEASE_GATE_TARGET (NOT_MEASURED)` |
+
+---
+
+## 9. Wave 8–13 Real Local Hardware Qualification (`WB-REAL`) Addendum
+
+Subsequent Waves 8–13 expanded the historical Wave 7 baseline above into full real-hardware local neural speech, external SQLite WAL ERP (`36/36` `tau2` scenarios), live WebSocket/WebRTC/SIP-SRTP duplex loopback, WASAPI/Vulkan0 native desktop, and Chromium UI qualification across all 3 ecosystem repositories:
+
+- **Canonical Report & Summary:** [`WB-REAL-REPORT.md`](./real_qual/WB-REAL-REPORT.md) (`scripts/run_wb_real_benchmark.py --verify`) | [`wb-real-summary.json`](./real_qual/wb-real-summary.json)
+- **Qualified Ecosystem Revisions Verified (`identity_census.py --require-all-repos`):**
+  - `TheHalfMoon/Wispral` (`Apache-2.0`): baseline `main` `c4977ad6557974b84ce047d45453916ae6157790` — [`core-real-qualification.json`](./real_qual/core-real-qualification.json), [`klaint-real-qualification.json`](./real_qual/klaint-real-qualification.json), [`omalla-real-qualification.json`](./real_qual/omalla-real-qualification.json)
+  - `TheHalfMoon/wisprside` (`MIT`): `main` `b51e8fb8603f4e2f2c1bf1ecc5838549d8f7ad73` — `docs/benchmarks/real_qual/wisprside-real-qualification.json` (in `TheHalfMoon/wisprside`)
+  - `TheHalfMoon/wisprstudio` (`AGPL-3.0-only`): `main` `24fab8404fd0771305eeac73737bc8732df9b07b` — `docs/benchmarks/real_qual/wisprstudio-real-qualification.json` (in `TheHalfMoon/wisprstudio`)
+- **Strict Boundaries Preserved:** Zero cross-license code copied; external competitor head-to-head runs, blinded human MOS listening evaluations, frozen `000B2` corpus decodes, paid PSTN trunk calls, live production CSAT, and live interactive human room-mic/desktop-typing studies remain `RELEASE_GATE_TARGET (NOT_MEASURED)`.

@@ -56,6 +56,10 @@ jobs:
         run: node docs/design/tokens/check_contrast.mjs
       - name: Run Wispral identity & license isolation census
         run: python -I scripts/identity_census.py --wispral-dir .
+      - name: Run WB-REAL qualification artifact verifier
+        run: python -I scripts/run_wb_real_benchmark.py --verify
+      - name: Run scripts unit tests
+        run: python -I -m unittest discover -s scripts -p "test_*.py" -v
 
   rust-core:
     runs-on: ubuntu-latest
