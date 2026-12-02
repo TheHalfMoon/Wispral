@@ -503,7 +503,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         lines.append(
             f"| `{m_id}` | `{ed['speech_clean_edge']['mean_normalized_wer']}` | `{ed['noisy_20db_10db']['mean_normalized_wer']}` | "
             f"`{ed['entity_exact_recall']}` | `{ed['numeral_exact_recall']}` | `{ed['silence_hallucination_count']}/{ed['silence_clips_total']}` | "
-            f"`{ed['short_utterances']['p50_latency_ms']}` | `{ed['speech_clean_edge']['repetition_loop_count'] + ed['long_utterances']['repetition_loop_count']}` |"
+            f"`{ed['short_utterances']['p50_latency_ms']}` | `{ed['speech_clean_edge']['repetition_loop_count'] + ed['noisy_20db_10db']['repetition_loop_count']}` |"
         )
 
     cli = report["phase_d_rust_cli_verification"]
@@ -536,8 +536,18 @@ def verify_w14_artifacts(summary: dict[str, Any], report_md: str) -> None:
     if base.get("core_faster_whisper_tiny_ar_wer") != 0.6118 or base.get("core_faster_whisper_base_ar_wer") != 0.3889:
         raise ValueError("Preserved Wave 8 baselines drifted")
     cli = summary.get("phase_d_rust_cli_verification", {})
-    if cli.get("benchmark_status") != "PASS" or cli.get("benchmark_suites_total", 0) < 6:
-        raise ValueError("Rust wispral benchmark suite >= 6 did not PASS")
+    if (
+        cli.get("benchmark_status") != "PASS"
+        or cli.get("benchmark_suites_total", 0) < 6
+        or cli.get("benchmark_suites_passed", 0) != cli.get("benchmark_suites_total", 0)
+    ):
+        raise ValueError("Rust wispral benchmark suites >= 6 did not all PASS")
+    not_meas = summary.get("not_measured_or_external", {})
+    if "FROZEN" not in str(not_meas.get("frozen_000b2_corpus", "")):
+        raise ValueError("frozen_000b2_corpus invariant missing or altered")
+    for tgt in summary.get("engineering_targets_assessment", []):
+        if tgt.get("status") == "ACHIEVED_ON_SMALL_CPU":
+            raise ValueError("Legacy inaccurate ACHIEVED_ON_SMALL_CPU status is forbidden")
     if report_md.replace("\r\n", "\n") != render_markdown_report(summary).replace("\r\n", "\n"):
         raise ValueError("W14-ARABIC-INTELLIGENCE-REPORT.md drifted from summary JSON")
 
@@ -813,7 +823,8 @@ def run_qualification(
         key=lambda m: held_out_results[m]["held_out_summary"]["english_fleurs_en_us"]["mean_normalized_wer"],
     )
     best_en_wer = held_out_results[best_en_model]["held_out_summary"]["english_fleurs_en_us"]["mean_normalized_wer"]
-    best_short_p50 = min(edge_results[m]["summary"]["short_utterances"]["p50_latency_ms"] for m in model_specs)
+    tiny_short_p50 = edge_results["faster-whisper-tiny"]["summary"]["short_utterances"]["p50_latency_ms"]
+    small_short_p50 = edge_results["faster-whisper-small"]["summary"]["short_utterances"]["p50_latency_ms"]
     turbo_short_p50 = edge_results["faster-whisper-large-v3-turbo"]["summary"]["short_utterances"]["p50_latency_ms"]
 
     targets = [
@@ -848,8 +859,11 @@ def run_qualification(
         {
             "target": "subsecond_short_utterance_latency",
             "threshold": "< 1000 ms (on accelerated config)",
-            "measured": f"CPU int8 fastest={best_short_p50} ms; large-v3-turbo CPU={turbo_short_p50} ms (Vulkan0 iGPU evaluated in Wave 15)",
-            "status": "ACHIEVED_ON_SMALL_CPU" if best_short_p50 < 1000.0 else "PENDING_VULKAN0_W15",
+            "measured": (
+                f"CPU int8 tiny={tiny_short_p50} ms; small={small_short_p50} ms; "
+                f"large-v3-turbo={turbo_short_p50} ms (Vulkan0 iGPU evaluated in Wave 15)"
+            ),
+            "status": "ACHIEVED_ON_TINY_CPU_ONLY" if tiny_short_p50 < 1000.0 else "PENDING_VULKAN0_W15",
         },
         {
             "target": "low_resource_t0_cpu_fallback_fits_1536mb",
@@ -866,7 +880,12 @@ def run_qualification(
         "corpus_metadata": {
             "manifest_schema": manifest["schema_version"],
             "partitions": manifest["partitions"],
-            "datasets": ["google/fleurs (CC-BY-4.0)", "MBZUAI/ClArTTS (CC-BY-4.0)", "mohammedaly22/lahgtna-levantine-tts (CC-BY-4.0)", "local Piper edge suite"],
+            "datasets": [
+                "google/fleurs (CC-BY-4.0)",
+                "MBZUAI/ClArTTS (CC-BY-4.0)",
+                "mohammedaly22/lahgtna-levantine-tts (CC-BY-4.0)",
+                "local external-subprocess Piper edge probes (non-redistributed)",
+            ],
             "weights": manifest["weights"],
         },
         "preserved_wave8_baselines": {

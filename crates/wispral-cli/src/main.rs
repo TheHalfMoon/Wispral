@@ -711,15 +711,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let raw = read_bounded_wav_bytes(&wav_path, limit)?;
             let (samples, sr) = decode_wav_pcm16_bounded(&raw, limit)?;
             let audio_quality = analyze_audio_quality(&samples, sr);
+            let lang_lower = lang.to_ascii_lowercase();
             let prompt = initial_prompt.or_else(|| {
-                if !vocab.is_empty() || lang.starts_with("ar") {
-                    let dialect = if lang.contains("SA") || lang.contains("Gulf") {
+                if !vocab.is_empty() || lang_lower.starts_with("ar") {
+                    let dialect = if lang_lower.contains("sa") || lang_lower.contains("gulf") {
                         ArabicDialectHint::SaudiGulf
-                    } else if lang.contains("EG") {
+                    } else if lang_lower.contains("eg") {
                         ArabicDialectHint::Egyptian
-                    } else if lang.contains("Lev") {
+                    } else if lang_lower.contains("lev") {
                         ArabicDialectHint::Levantine
-                    } else if lang.starts_with("ar") {
+                    } else if lang_lower.starts_with("ar") {
                         ArabicDialectHint::MsaOrGeneral
                     } else {
                         ArabicDialectHint::EnglishOrOther

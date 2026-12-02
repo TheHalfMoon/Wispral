@@ -2,7 +2,11 @@
 """Prepare authorized local MIT ASR weights and CC-BY-4.0 / local edge eval corpus for Wave 14.
 
 License: Apache-2.0 (TheHalfMoon/Wispral).
-Strictly avoids gated, non-commercial (CC-BY-NC), and frozen 000B2/B2R16 artifacts.
+Distributed/redistributed ASR weights (MIT) and public human evaluation datasets (CC-BY-4.0)
+strictly avoid gated, non-commercial (CC-BY-NC), and frozen 000B2/B2R16 artifacts.
+Optional local synthetic edge probes invoke the external `piper` CLI subprocess (GPL-3.0 runtime
+isolated in its own OS process; never imported/linked in-process) using local ONNX voices
+(Blizzard-2013-NC / unverified upstream provenance) strictly as non-redistributed local test fixtures.
 """
 
 from __future__ import annotations
@@ -11,7 +15,10 @@ import argparse
 import hashlib
 import io
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -23,7 +30,6 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 from huggingface_hub import hf_hub_download, snapshot_download
-from piper.voice import PiperVoice
 from scipy import signal
 
 
@@ -148,18 +154,22 @@ def write_pcm16_wav(path: Path, samples: np.ndarray, sr: int = 16000) -> float:
     return round(len(pcm16) / float(sr), 4)
 
 
-def synthesize_piper_16k(voice: PiperVoice, text: str) -> np.ndarray:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        if hasattr(voice, "synthesize_wav"):
-            voice.synthesize_wav(text, wf)
-        else:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(voice.config.sample_rate)
-            voice.synthesize(text, wf)
-    buf.seek(0)
-    data, sr = sf.read(buf, dtype="float32")
+def synthesize_piper_16k(piper_bin: Path, voice_onnx: Path, text: str) -> np.ndarray:
+    if not piper_bin.is_file():
+        raise FileNotFoundError(f"Missing external piper CLI binary: {piper_bin}")
+    if not voice_onnx.is_file():
+        raise FileNotFoundError(f"Missing piper voice model: {voice_onnx}")
+    with tempfile.TemporaryDirectory(prefix="wispral_piper_w14_") as tmp:
+        tmp_dir = Path(tmp)
+        in_txt = tmp_dir / "input.txt"
+        out_wav = tmp_dir / "output.wav"
+        in_txt.write_text(text + "\n", encoding="utf-8", newline="\n")
+        subprocess.run(
+            [str(piper_bin), "-m", str(voice_onnx), "-i", str(in_txt), "-f", str(out_wav)],
+            check=True,
+            capture_output=True,
+        )
+        data, sr = sf.read(out_wav, dtype="float32")
     return resample_to_16k_mono(data, sr)
 
 
@@ -245,9 +255,25 @@ def _add_public_entries(
         )
 
 
-def _build_local_edge_suite(models_dir: Path, eval_dir: Path) -> list[dict[str, Any]]:
-    ar_voice = PiperVoice.load(str(models_dir / "piper" / "ar_JO-kareem-medium.onnx"))
-    en_voice = PiperVoice.load(str(models_dir / "piper" / "en_US-lessac-medium.onnx"))
+def _read_wav_as_16k_float(path: Path) -> tuple[np.ndarray, float]:
+    data, sr = sf.read(path, dtype="float32")
+    mono_16k = resample_to_16k_mono(data, sr)
+    return mono_16k, round(len(mono_16k) / 16000.0, 4)
+
+
+def _build_local_edge_suite(
+    models_dir: Path,
+    eval_dir: Path,
+    piper_bin: Path,
+    *,
+    rebuild_edge: bool = False,
+) -> list[dict[str, Any]]:
+    ar_voice_path = models_dir / "piper" / "ar_JO-kareem-medium.onnx"
+    en_voice_path = models_dir / "piper" / "en_US-lessac-medium.onnx"
+    edge_probe_license = (
+        "LOCAL_EVAL_ONLY_PIPER_GPL3_SUBPROCESS "
+        "(upstream Blizzard-2013-NC / unverified voice provenance; not redistributed)"
+    )
 
     edge_specs: list[dict[str, Any]] = [
         {
@@ -380,19 +406,22 @@ def _build_local_edge_suite(models_dir: Path, eval_dir: Path) -> list[dict[str, 
     entries: list[dict[str, Any]] = []
     synthesized_cache: dict[str, np.ndarray] = {}
     for spec in edge_specs:
-        voice = ar_voice if spec["voice"] == "ar" else en_voice
-        samples = synthesize_piper_16k(voice, spec["text"])
-        synthesized_cache[spec["id"]] = samples
+        voice_path = ar_voice_path if spec["voice"] == "ar" else en_voice_path
         rel = f"audio/local_edge_suite/{spec['id']}.wav"
         dest = eval_dir / rel
-        dur = write_pcm16_wav(dest, samples, 16000)
+        if dest.is_file() and not rebuild_edge:
+            samples, dur = _read_wav_as_16k_float(dest)
+        else:
+            samples = synthesize_piper_16k(piper_bin, voice_path, spec["text"])
+            dur = write_pcm16_wav(dest, samples, 16000)
+        synthesized_cache[spec["id"]] = samples
         entries.append(
             {
                 "id": spec["id"],
                 "partition": "local_edge_suite",
                 "evidence_class": "LOCAL_NEURAL_TTS_ROUNDTRIP",
-                "dataset": f"piper:{spec['voice']}_local",
-                "license": "MIT/PiperVoice",
+                "dataset": f"piper_subprocess:{spec['voice']}_local",
+                "license": edge_probe_license,
                 "language": spec["language"],
                 "variety": spec["variety"],
                 "duration_s": dur,
@@ -405,21 +434,24 @@ def _build_local_edge_suite(models_dir: Path, eval_dir: Path) -> list[dict[str, 
         )
 
     # Bilingual concatenated AR -> EN -> AR code-switch fixture
-    p1 = synthesize_piper_16k(ar_voice, "افتح مشروع")
-    p2 = synthesize_piper_16k(en_voice, "Ecra code review")
-    p3 = synthesize_piper_16k(ar_voice, "وبعدها شغّل الاختبارات")
-    pause = np.zeros(int(0.18 * 16000), dtype=np.float32)
-    cs_samples = np.concatenate([p1, pause, p2, pause, p3])
     cs_rel = "audio/local_edge_suite/edge-ar-en-codeswitch-01.wav"
     cs_dest = eval_dir / cs_rel
-    cs_dur = write_pcm16_wav(cs_dest, cs_samples, 16000)
+    if cs_dest.is_file() and not rebuild_edge:
+        cs_samples, cs_dur = _read_wav_as_16k_float(cs_dest)
+    else:
+        p1 = synthesize_piper_16k(piper_bin, ar_voice_path, "افتح مشروع")
+        p2 = synthesize_piper_16k(piper_bin, en_voice_path, "Ecra code review")
+        p3 = synthesize_piper_16k(piper_bin, ar_voice_path, "وبعدها شغّل الاختبارات")
+        pause = np.zeros(int(0.18 * 16000), dtype=np.float32)
+        cs_samples = np.concatenate([p1, pause, p2, pause, p3])
+        cs_dur = write_pcm16_wav(cs_dest, cs_samples, 16000)
     entries.append(
         {
             "id": "edge-ar-en-codeswitch-01",
             "partition": "local_edge_suite",
             "evidence_class": "LOCAL_NEURAL_TTS_ROUNDTRIP",
-            "dataset": "piper:ar+en_concat",
-            "license": "MIT/PiperVoice",
+            "dataset": "piper_subprocess:ar+en_concat",
+            "license": edge_probe_license,
             "language": "ar",
             "variety": "ar-en-codeswitch",
             "duration_s": cs_dur,
@@ -444,14 +476,17 @@ def _build_local_edge_suite(models_dir: Path, eval_dir: Path) -> list[dict[str, 
         cid = f"{base_id}-snr{int(snr_db)}"
         rel = f"audio/local_edge_suite/{cid}.wav"
         dest = eval_dir / rel
-        dur = write_pcm16_wav(dest, noisy, 16000)
+        if dest.is_file() and not rebuild_edge:
+            _, dur = _read_wav_as_16k_float(dest)
+        else:
+            dur = write_pcm16_wav(dest, noisy, 16000)
         entries.append(
             {
                 "id": cid,
                 "partition": "local_edge_suite",
                 "evidence_class": "LOCAL_NOISY_FIXTURE",
-                "dataset": "piper+additive_noise",
-                "license": "MIT/PiperVoice",
+                "dataset": "piper_subprocess+additive_noise",
+                "license": edge_probe_license,
                 "language": base_entry["language"],
                 "variety": f"{base_entry['variety']}:snr{int(snr_db)}",
                 "duration_s": dur,
@@ -498,7 +533,12 @@ def _build_local_edge_suite(models_dir: Path, eval_dir: Path) -> list[dict[str, 
     return entries
 
 
-def prepare_all(models_dir: Path) -> dict[str, Any]:
+def prepare_all(
+    models_dir: Path,
+    *,
+    piper_bin: Path | None = None,
+    rebuild_edge: bool = False,
+) -> dict[str, Any]:
     models_dir = models_dir.resolve()
     eval_dir = models_dir / "fixtures" / "w14_arabic_eval"
     eval_dir.mkdir(parents=True, exist_ok=True)
@@ -625,7 +665,8 @@ def prepare_all(models_dir: Path) -> dict[str, Any]:
     )
 
     # LOCAL EDGE SUITE (entities, numerals, Gulf/Saudi/EG/Lev/Med/Tech, noise, silence, short/long)
-    entries.extend(_build_local_edge_suite(models_dir, eval_dir))
+    resolved_piper = piper_bin or (Path(sys.executable).parent / ("piper.exe" if os.name == "nt" else "piper"))
+    entries.extend(_build_local_edge_suite(models_dir, eval_dir, resolved_piper, rebuild_edge=rebuild_edge))
 
     manifest = {
         "schema_version": "wispral.w14_eval_manifest.v1",
@@ -652,9 +693,12 @@ def prepare_all(models_dir: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Stage Wave 14 authorized weights and eval corpus.")
     default_models = Path(__file__).resolve().parents[2] / "models"
+    default_piper = Path(sys.executable).parent / ("piper.exe" if os.name == "nt" else "piper")
     parser.add_argument("--models-dir", type=Path, default=default_models)
+    parser.add_argument("--piper-bin", type=Path, default=default_piper)
+    parser.add_argument("--rebuild-edge", action="store_true")
     args = parser.parse_args()
-    manifest = prepare_all(args.models_dir)
+    manifest = prepare_all(args.models_dir, piper_bin=args.piper_bin, rebuild_edge=args.rebuild_edge)
     print(
         json.dumps(
             {

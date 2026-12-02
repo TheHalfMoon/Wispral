@@ -68,6 +68,12 @@ class TestW14ArabicIntelligence(unittest.TestCase):
         with self.assertRaises(ValueError):
             w14.verify_w14_artifacts(summary, report_md + "\nDRIFT\n")
 
+        # Must fail closed on suite mismatch or frozen-000b2 tampering
+        bad_suite = copy.deepcopy(summary)
+        bad_suite["phase_d_rust_cli_verification"]["benchmark_suites_passed"] = 5
+        with self.assertRaises(ValueError):
+            w14.verify_w14_artifacts(bad_suite, w14.render_markdown_report(bad_suite))
+
 
 if __name__ == "__main__":
     unittest.main()

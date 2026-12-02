@@ -444,9 +444,6 @@ fn select_execution_backend(m: &ModelManifest, req: &RouteRequest<'_>) -> Option
     };
 
     if accel == "gpu_required" {
-        if !req.tier.has_gpu() && gpu_candidate.is_none() {
-            return None;
-        }
         return gpu_candidate;
     }
 
@@ -670,7 +667,9 @@ impl ModelCacheEvictor {
     }
 
     pub fn used_ram_mb(&self) -> u64 {
-        self.entries.iter().map(|e| e.ram_mb).sum()
+        self.entries
+            .iter()
+            .fold(0u64, |acc, e| acc.saturating_add(e.ram_mb))
     }
 
     pub fn resident_model_ids(&self) -> Vec<String> {
@@ -696,14 +695,19 @@ impl ModelCacheEvictor {
             existing.pinned = pinned;
             return Ok(Vec::new());
         }
-        if ram_mb > self.max_ram_mb {
+        let pinned_mb = self
+            .entries
+            .iter()
+            .filter(|e| e.pinned)
+            .fold(0u64, |acc, e| acc.saturating_add(e.ram_mb));
+        if pinned_mb.saturating_add(ram_mb) > self.max_ram_mb {
             return Err(AdaptiveError::InsufficientMemory {
                 requested_mb: ram_mb,
-                available_mb: self.max_ram_mb,
+                available_mb: self.max_ram_mb.saturating_sub(pinned_mb),
             });
         }
         let mut evicted = Vec::new();
-        while self.used_ram_mb() + ram_mb > self.max_ram_mb {
+        while self.used_ram_mb().saturating_add(ram_mb) > self.max_ram_mb {
             let candidate_idx = self
                 .entries
                 .iter()
@@ -1009,11 +1013,25 @@ mod tests {
             vec!["piper-ar".to_owned(), "fw-turbo".to_owned()]
         );
 
-        // Pin fw-turbo too -> 1600 MB pinned, trying to load 600 MB must fail closed with InsufficientMemory
+        // Pin fw-turbo too -> 1600 MB pinned; unpinned candidate must NOT be evicted if pinned + req > cap
         cache.set_pinned("fw-turbo", true);
+        cache
+            .admit_or_touch("unpinned-small", 200, 55, false)
+            .unwrap();
         assert!(matches!(
             cache.admit_or_touch("extra-model", 600, 60, false),
-            Err(AdaptiveError::InsufficientMemory { .. })
+            Err(AdaptiveError::InsufficientMemory {
+                requested_mb: 600,
+                available_mb: 448,
+            })
         ));
+        assert_eq!(
+            cache.resident_model_ids(),
+            vec![
+                "piper-ar".to_owned(),
+                "fw-turbo".to_owned(),
+                "unpinned-small".to_owned()
+            ]
+        );
     }
 }

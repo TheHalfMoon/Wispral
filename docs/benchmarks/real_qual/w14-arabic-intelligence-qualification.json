@@ -1,6 +1,6 @@
 {
   "schema_version": "wispral.w14_arabic_qualification.v1",
-  "generated_at_utc": "2026-12-02T16:11:37Z",
+  "generated_at_utc": "2026-12-02T16:39:29Z",
   "evidence_policy": "AGENTS.md §3 — MEASURED_LOCAL_HARDWARE; raw + strip_diacritics + normalized reported separately; frozen 000B2 untouched",
   "corpus_metadata": {
     "manifest_schema": "wispral.w14_eval_manifest.v1",
@@ -13,7 +13,7 @@
       "google/fleurs (CC-BY-4.0)",
       "MBZUAI/ClArTTS (CC-BY-4.0)",
       "mohammedaly22/lahgtna-levantine-tts (CC-BY-4.0)",
-      "local Piper edge suite"
+      "local external-subprocess Piper edge probes (non-redistributed)"
     ],
     "weights": {
       "ctranslate2": {
@@ -8192,22 +8192,22 @@
     "benchmark_status": "PASS",
     "benchmark_suites_total": 6,
     "benchmark_suites_passed": 6,
-    "benchmark_wall_ms": 1407.13,
-    "benchmark_peak_rss_mb": 4.94,
+    "benchmark_wall_ms": 1322.21,
+    "benchmark_peak_rss_mb": 4.26,
     "ar_cli_clip_id": "test-fleurs-ar-eg-0100",
     "ar_cli_model": "faster-whisper-small:int8",
     "ar_cli_transcript": "أرمن دفرزاتشي لقد فقدت أختي وصديقتها وفي طريقي كان هناك شخصا قاعدا على كرسي متحرك كان الناس يقفزون ويتفعونهم.",
     "ar_cli_raw_wer": 0.3,
     "ar_cli_normalized_wer": 0.3,
-    "ar_cli_wall_ms": 18798.61,
-    "ar_cli_peak_rss_mb": 698.54,
+    "ar_cli_wall_ms": 50742.19,
+    "ar_cli_peak_rss_mb": 644.28,
     "en_cli_clip_id": "test-fleurs-en-us-0100",
     "en_cli_model": "faster-whisper-small:int8",
     "en_cli_transcript": "That didn't seem to make sense to me. It certainly wasn't fair.",
     "en_cli_raw_wer": 0.0,
     "en_cli_normalized_wer": 0.0,
-    "en_cli_wall_ms": 21705.03,
-    "en_cli_peak_rss_mb": 640.52
+    "en_cli_wall_ms": 26509.54,
+    "en_cli_peak_rss_mb": 602.02
   },
   "engineering_targets_assessment": [
     {
@@ -8237,8 +8237,8 @@
     {
       "target": "subsecond_short_utterance_latency",
       "threshold": "< 1000 ms (on accelerated config)",
-      "measured": "CPU int8 fastest=622.58 ms; large-v3-turbo CPU=11198.6 ms (Vulkan0 iGPU evaluated in Wave 15)",
-      "status": "ACHIEVED_ON_SMALL_CPU"
+      "measured": "CPU int8 tiny=622.58 ms; small=3175.7 ms; large-v3-turbo=11198.6 ms (Vulkan0 iGPU evaluated in Wave 15)",
+      "status": "ACHIEVED_ON_TINY_CPU_ONLY"
     },
     {
       "target": "low_resource_t0_cpu_fallback_fits_1536mb",

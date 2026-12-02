@@ -1,6 +1,6 @@
 # Wave 14 — Wispral Arabic Intelligence & Adaptive Speech Qualification Report
 
-**Generated:** `2026-12-02T16:11:37Z`
+**Generated:** `2026-12-02T16:39:29Z`
 **Schema:** `wispral.w14_arabic_qualification.v1`
 **Machine-Readable Artifact:** [`docs/benchmarks/real_qual/w14-arabic-intelligence-qualification.json`](./w14-arabic-intelligence-qualification.json)
 
@@ -42,7 +42,7 @@
 ## 5. Phase D — Core Rust CLI & Engineering Targets Assessment
 
 - **`wispral.exe benchmark`:** `status=PASS` (`6/6` suites including `WB-AR-INTELLIGENCE`)
-- **`wispral.exe transcribe` (`faster-whisper-small:int8` + `--beam-size 5 --vocab`):** AR FLEURS clip normalized WER `0.3` (`raw=0.3`), wall `18798.61 ms`, peak RSS `698.54 MB`
+- **`wispral.exe transcribe` (`faster-whisper-small:int8` + `--beam-size 5 --vocab`):** AR FLEURS clip normalized WER `0.3` (`raw=0.3`), wall `50742.19 ms`, peak RSS `644.28 MB`
 
 | Engineering Target (§5) | Threshold | Measured Best Model (`held_out_test` / `edge`) | Attainment Status |
 | --- | --- | --- | --- |
@@ -50,5 +50,5 @@
 | `ar_wer_50pct_relative_reduction_vs_base_0.3889` | `<= 0.1945` | `faster-whisper-large-v3-turbo: norm=0.1481 (fleurs=0.0877)` | `ACHIEVED` |
 | `ar_wer_below_15pct_clean_profile` | `< 0.15` | `faster-whisper-large-v3-turbo: all_ar=0.1481, fleurs_ar=0.0877, clean_edge_ar_en=0.1558` | `ACHIEVED` |
 | `en_wer_below_8pct` | `< 0.08` | `faster-whisper-large-v3-turbo: en_us=0.0669` | `ACHIEVED` |
-| `subsecond_short_utterance_latency` | `< 1000 ms (on accelerated config)` | `CPU int8 fastest=622.58 ms; large-v3-turbo CPU=11198.6 ms (Vulkan0 iGPU evaluated in Wave 15)` | `ACHIEVED_ON_SMALL_CPU` |
+| `subsecond_short_utterance_latency` | `< 1000 ms (on accelerated config)` | `CPU int8 tiny=622.58 ms; small=3175.7 ms; large-v3-turbo=11198.6 ms (Vulkan0 iGPU evaluated in Wave 15)` | `ACHIEVED_ON_TINY_CPU_ONLY` |
 | `low_resource_t0_cpu_fallback_fits_1536mb` | `<= 1536 MB RSS` | `small=369.98 MB, turbo=950.85 MB` | `ACHIEVED` |

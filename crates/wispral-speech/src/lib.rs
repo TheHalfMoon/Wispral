@@ -522,45 +522,48 @@ for line in sys.stdin:
     line = line.strip()
     if not line:
         continue
-    req = json.loads(line)
-    if req.get("cmd") == "quit":
-        break
-    wav_path = req["wav_path"]
-    lang = req.get("lang") or "auto"
-    language = None if lang in ("", "auto") else lang
-    with wave.open(wav_path, "rb") as wf:
-        sr, ch, sw = wf.getframerate(), wf.getnchannels(), wf.getsampwidth()
-        raw = wf.readframes(wf.getnframes())
-    if sw != 2:
-        print(json.dumps({"error": f"unsupported WAV sample width: {sw}"}), flush=True)
-        continue
-    audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    if ch > 1:
-        audio = audio.reshape(-1, ch).mean(axis=1)
-    if sr != 16000 and len(audio) > 0:
-        n_out = max(1, int(round(len(audio) * 16000.0 / sr)))
-        audio = np.interp(np.linspace(0, len(audio) - 1, n_out, dtype=np.float32), np.arange(len(audio), dtype=np.float32), audio).astype(np.float32)
-    t0 = time.perf_counter()
-    kwargs = {
-        "language": language,
-        "beam_size": int(req.get("beam_size", 5)),
-        "vad_filter": bool(req.get("vad_filter", True)),
-        "condition_on_previous_text": bool(req.get("condition_on_previous_text", False)),
-        "no_speech_threshold": float(req.get("no_speech_threshold", 0.6)),
-        "word_timestamps": True,
-    }
-    prompt = req.get("initial_prompt")
-    if prompt:
-        kwargs["initial_prompt"] = str(prompt)
-    segments, info = model.transcribe(audio, **kwargs)
-    segs = list(segments)
-    text = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
-    words = []
-    for s in segs:
-        for w in (getattr(s, "words", None) or []):
-            words.append({"word": w.word.strip(), "start_ms": int(w.start * 1000), "end_ms": int(w.end * 1000)})
-    elapsed_ms = int((time.perf_counter() - t0) * 1000)
-    print(json.dumps({"text": text, "language": getattr(info, "language", lang), "words": words, "processing_ms": elapsed_ms}, ensure_ascii=True), flush=True)
+    try:
+        req = json.loads(line)
+        if req.get("cmd") == "quit":
+            break
+        wav_path = req["wav_path"]
+        lang = req.get("lang") or "auto"
+        language = None if lang in ("", "auto") else lang
+        with wave.open(wav_path, "rb") as wf:
+            sr, ch, sw = wf.getframerate(), wf.getnchannels(), wf.getsampwidth()
+            raw = wf.readframes(wf.getnframes())
+        if sw != 2:
+            print(json.dumps({"error": f"unsupported WAV sample width: {sw}"}), flush=True)
+            continue
+        audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if ch > 1:
+            audio = audio.reshape(-1, ch).mean(axis=1)
+        if sr != 16000 and len(audio) > 0:
+            n_out = max(1, int(round(len(audio) * 16000.0 / sr)))
+            audio = np.interp(np.linspace(0, len(audio) - 1, n_out, dtype=np.float32), np.arange(len(audio), dtype=np.float32), audio).astype(np.float32)
+        t0 = time.perf_counter()
+        kwargs = {
+            "language": language,
+            "beam_size": int(req.get("beam_size", 5)),
+            "vad_filter": bool(req.get("vad_filter", True)),
+            "condition_on_previous_text": bool(req.get("condition_on_previous_text", False)),
+            "no_speech_threshold": float(req.get("no_speech_threshold", 0.6)),
+            "word_timestamps": True,
+        }
+        prompt = req.get("initial_prompt")
+        if prompt:
+            kwargs["initial_prompt"] = str(prompt)
+        segments, info = model.transcribe(audio, **kwargs)
+        segs = list(segments)
+        text = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+        words = []
+        for s in segs:
+            for w in (getattr(s, "words", None) or []):
+                words.append({"word": w.word.strip(), "start_ms": int(w.start * 1000), "end_ms": int(w.end * 1000)})
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        print(json.dumps({"text": text, "language": getattr(info, "language", lang), "words": words, "processing_ms": elapsed_ms}, ensure_ascii=True), flush=True)
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=True), flush=True)
 "#;
 
 /// Decoding options tuned in Wave 14 to improve Arabic/multilingual recall and block silence/repetition loops.
@@ -737,8 +740,15 @@ pub struct PersistentFasterWhisperWorker {
     model_dir: PathBuf,
     compute_type: String,
     artifact_sha256: String,
+    exited: bool,
     pub load_ms: u64,
     pub decode: FasterWhisperDecodeOptions,
+}
+
+fn reap_spawn_failure(mut child: std::process::Child, err: SpeechError) -> SpeechError {
+    let _ = child.kill();
+    let _ = child.wait();
+    err
 }
 
 impl PersistentFasterWhisperWorker {
@@ -764,31 +774,42 @@ impl PersistentFasterWhisperWorker {
             .current_dir(std::env::temp_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|e| SpeechError::Io(e.to_string()))?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| SpeechError::SubprocessFailed("missing worker stdin".into()))?;
-        let raw_stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| SpeechError::SubprocessFailed("missing worker stdout".into()))?;
+        let Some(stdin) = child.stdin.take() else {
+            return Err(reap_spawn_failure(
+                child,
+                SpeechError::SubprocessFailed("missing worker stdin".into()),
+            ));
+        };
+        let Some(raw_stdout) = child.stdout.take() else {
+            return Err(reap_spawn_failure(
+                child,
+                SpeechError::SubprocessFailed("missing worker stdout".into()),
+            ));
+        };
         let mut stdout = BufReader::new(raw_stdout);
         let mut ready_line = String::new();
-        stdout
-            .read_line(&mut ready_line)
-            .map_err(|e| SpeechError::Io(e.to_string()))?;
-        let ready: serde_json::Value = serde_json::from_str(ready_line.trim()).map_err(|e| {
-            let _ = child.kill();
-            SpeechError::SubprocessFailed(format!("worker failed readiness handshake: {e}"))
-        })?;
+        if let Err(e) = stdout.read_line(&mut ready_line) {
+            return Err(reap_spawn_failure(child, SpeechError::Io(e.to_string())));
+        }
+        let ready: serde_json::Value = match serde_json::from_str(ready_line.trim()) {
+            Ok(v) => v,
+            Err(e) => {
+                return Err(reap_spawn_failure(
+                    child,
+                    SpeechError::SubprocessFailed(format!(
+                        "worker failed readiness handshake: {e}"
+                    )),
+                ));
+            }
+        };
         if ready.get("ready").and_then(|v| v.as_bool()) != Some(true) {
-            let _ = child.kill();
-            return Err(SpeechError::SubprocessFailed(
-                "worker did not emit ready=true".into(),
+            return Err(reap_spawn_failure(
+                child,
+                SpeechError::SubprocessFailed("worker did not emit ready=true".into()),
             ));
         }
 
@@ -799,6 +820,7 @@ impl PersistentFasterWhisperWorker {
             model_dir: model_dir.to_path_buf(),
             compute_type: compute_type.to_owned(),
             artifact_sha256,
+            exited: false,
             load_ms: ready["load_ms"].as_u64().unwrap_or(0),
             decode,
         })
@@ -848,21 +870,32 @@ impl PersistentFasterWhisperWorker {
         )
     }
 
-    pub fn shutdown(mut self) {
+    fn terminate_worker(&mut self) {
+        if self.exited {
+            return;
+        }
+        self.exited = true;
         let _ = writeln!(self.stdin, "{{\"cmd\":\"quit\"}}");
         let _ = self.stdin.flush();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        while std::time::Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+
+    pub fn shutdown(mut self) {
+        self.terminate_worker();
     }
 }
 
 impl Drop for PersistentFasterWhisperWorker {
     fn drop(&mut self) {
-        let _ = writeln!(self.stdin, "{{\"cmd\":\"quit\"}}");
-        let _ = self.stdin.flush();
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
-        }
-        let _ = self.child.wait();
+        self.terminate_worker();
     }
 }
 
