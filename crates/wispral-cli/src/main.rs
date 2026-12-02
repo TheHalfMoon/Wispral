@@ -15,15 +15,18 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 use wispral_adaptive::{ensure_not_reparse_or_symlink, HardwareTier, ModelCasStore};
-use wispral_arabic::{detect_dialect_hint, VerbatimTranscript};
+use wispral_arabic::{
+    build_arabic_initial_prompt, detect_dialect_hint, postprocess_transcript, ArabicDialectHint,
+    ArabicPostProcessConfig, VerbatimTranscript,
+};
 use wispral_audio::{analyze_audio_quality, decode_wav_pcm16_bounded, resample_mono};
 use wispral_bench::{render_markdown_report, run_core_benchmarks};
 use wispral_memory::{MemoryPrivacyConfig, MemoryStore};
 use wispral_policy::{compose_layers, CandidateDecision, LayerSource, PolicyLayer};
 use wispral_speech::{
-    sha256_file_hex, DeterministicFormantTts, DeterministicLocalStt, OfflineGlossaryTranslator,
-    SpeechToTextEngine, SubprocessFasterWhisperStt, SubprocessPiperTts, SubprocessWhisperCpp,
-    SynthesisRequest, TextToSpeechEngine, TranscriptHypothesis,
+    sha256_file_hex, DeterministicFormantTts, DeterministicLocalStt, FasterWhisperDecodeOptions,
+    OfflineGlossaryTranslator, SpeechToTextEngine, SubprocessFasterWhisperStt, SubprocessPiperTts,
+    SubprocessWhisperCpp, SynthesisRequest, TextToSpeechEngine, TranscriptHypothesis,
 };
 
 #[derive(Parser, Debug)]
@@ -81,6 +84,14 @@ enum Commands {
         model: Option<PathBuf>,
         #[arg(long)]
         python: Option<PathBuf>,
+        #[arg(long, default_value_t = 5)]
+        beam_size: u8,
+        #[arg(long)]
+        no_vad: bool,
+        #[arg(long)]
+        initial_prompt: Option<String>,
+        #[arg(long = "vocab")]
+        vocab: Vec<String>,
         #[arg(long)]
         json: bool,
     },
@@ -178,6 +189,7 @@ fn resolve_and_transcribe_samples(
     engine: SttEngineChoice,
     model_override: Option<PathBuf>,
     python_override: Option<PathBuf>,
+    decode: FasterWhisperDecodeOptions,
 ) -> Result<(TranscriptHypothesis, &'static str), String> {
     let fw_python = python_override.or_else(|| non_empty_env_path("WISPRAL_FASTER_WHISPER_PYTHON"));
     let fw_model = model_override
@@ -189,11 +201,8 @@ fn resolve_and_transcribe_samples(
 
     let run_faster_whisper = |py: PathBuf, mdl: PathBuf| -> Result<TranscriptHypothesis, String> {
         let pcm16k = resample_mono(samples, sr, 16000).map_err(|e| e.to_string())?;
-        let adapter = SubprocessFasterWhisperStt {
-            python_path: py,
-            model_dir: mdl,
-            compute_type: "int8".into(),
-        };
+        let mut adapter = SubprocessFasterWhisperStt::new(py, mdl, "int8");
+        adapter.decode = decode.clone();
         adapter
             .transcribe(&pcm16k, 16000, lang)
             .map_err(|e| e.to_string())
@@ -554,6 +563,7 @@ pub fn handle_mcp_request(home: &Path, req: &Value) -> Option<Value> {
                             SttEngineChoice::Auto,
                             None,
                             None,
+                            FasterWhisperDecodeOptions::default(),
                         )?;
                         Ok(json!({
                             "transcript": hyp.transcript.as_str(),
@@ -691,19 +701,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             engine,
             model,
             python,
+            beam_size,
+            no_vad,
+            initial_prompt,
+            vocab,
             json: as_json,
         } => {
             let limit = 64 * 1024 * 1024;
             let raw = read_bounded_wav_bytes(&wav_path, limit)?;
             let (samples, sr) = decode_wav_pcm16_bounded(&raw, limit)?;
             let audio_quality = analyze_audio_quality(&samples, sr);
-            let (hyp, engine_mode) =
-                resolve_and_transcribe_samples(&samples, sr, Some(&lang), engine, model, python)
-                    .map_err(std::io::Error::other)?;
+            let prompt = initial_prompt.or_else(|| {
+                if !vocab.is_empty() || lang.starts_with("ar") {
+                    let dialect = if lang.contains("SA") || lang.contains("Gulf") {
+                        ArabicDialectHint::SaudiGulf
+                    } else if lang.contains("EG") {
+                        ArabicDialectHint::Egyptian
+                    } else if lang.contains("Lev") {
+                        ArabicDialectHint::Levantine
+                    } else if lang.starts_with("ar") {
+                        ArabicDialectHint::MsaOrGeneral
+                    } else {
+                        ArabicDialectHint::EnglishOrOther
+                    };
+                    Some(build_arabic_initial_prompt(dialect, &vocab, None))
+                } else {
+                    None
+                }
+            });
+            let decode = FasterWhisperDecodeOptions {
+                beam_size: beam_size.clamp(1, 10),
+                vad_filter: !no_vad,
+                condition_on_previous_text: false,
+                no_speech_threshold: 0.6,
+                initial_prompt: prompt,
+            };
+            let (mut hyp, engine_mode) = resolve_and_transcribe_samples(
+                &samples,
+                sr,
+                Some(&lang),
+                engine,
+                model,
+                python,
+                decode,
+            )
+            .map_err(std::io::Error::other)?;
+            let raw_transcript = hyp.transcript.as_str().to_owned();
+            let post = postprocess_transcript(
+                &raw_transcript,
+                &ArabicPostProcessConfig {
+                    glossary_terms: vocab,
+                    ..Default::default()
+                },
+            );
+            hyp.transcript = post.transcript.clone();
             if as_json {
                 let mut obj = serde_json::to_value(&hyp)?;
                 if let Some(map) = obj.as_object_mut() {
+                    map.insert("raw_transcript".into(), json!(raw_transcript));
                     map.insert("engine_mode".into(), json!(engine_mode));
+                    map.insert("dialect_hint".into(), json!(post.dialect_hint));
+                    map.insert(
+                        "postprocess".into(),
+                        json!({
+                            "glossary_replacements": post.glossary_replacements,
+                            "repetition_tokens_removed": post.repetition_tokens_removed,
+                        }),
+                    );
                     map.insert(
                         "audio_quality".into(),
                         serde_json::to_value(&audio_quality)?,
@@ -920,6 +984,7 @@ mod tests {
             SttEngineChoice::Deterministic,
             None,
             None,
+            FasterWhisperDecodeOptions::default(),
         )
         .expect("deterministic stt");
         assert_eq!(stt_mode, "deterministic_fallback");

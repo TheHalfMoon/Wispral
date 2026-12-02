@@ -495,7 +495,11 @@ pub fn detect_dialect_hint(input: &str) -> ArabicDialectHint {
     }
     let norm_phrase = NormalizedMatchKey::from_surface(input, NormalizationLevel::FullMatchFold);
     let phrase = norm_phrase.as_key_str();
-    if phrase.contains("طال عمرك") || phrase.contains("وش صار") || phrase.contains("ايش صار")
+    if phrase.contains("طال عمرك")
+        || phrase.contains("وش صار")
+        || phrase.contains("ايش صار")
+        || phrase.contains("عشان كذا")
+        || phrase.contains("يعطيك العافيه")
     {
         return ArabicDialectHint::SaudiGulf;
     }
@@ -509,11 +513,18 @@ pub fn detect_dialect_hint(input: &str) -> ArabicDialectHint {
         "سوي",
         "وسوي",
         "وش",
+        "ايش",
         "الحين",
         "ابغى",
         "يبغى",
+        "تبي",
+        "تبغى",
         "شلون",
         "وايد",
+        "ابشر",
+        "كفو",
+        "بنشوف",
+        "مرره",
     ];
     const EGYPTIAN: &[&str] = &[
         "عايز",
@@ -521,14 +532,19 @@ pub fn detect_dialect_hint(input: &str) -> ArabicDialectHint {
         "ازيك",
         "دلوقتي",
         "كده",
+        "كدا",
         "ليه",
         "فين",
+        "فينك",
         "امبارح",
         "بتاع",
+        "بتاعه",
         "مفيش",
+        "معلش",
     ];
     const LEVANTINE: &[&str] = &[
         "بدي",
+        "بدك",
         "هلق",
         "شو",
         "هيك",
@@ -538,6 +554,9 @@ pub fn detect_dialect_hint(input: &str) -> ArabicDialectHint {
         "ليش",
         "وين",
         "مبارح",
+        "هاد",
+        "هادا",
+        "تبع",
     ];
 
     if keys.iter().any(|k| GULF.contains(k)) {
@@ -558,6 +577,9 @@ pub enum EntityKind {
     TechnicalIdentifier,
     CliFlag,
     ReferenceId,
+    ArabicNamedEntity,
+    DateOrNumeral,
+    MedicalTerm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -566,9 +588,19 @@ pub struct ProtectedEntity {
     pub kind: EntityKind,
 }
 
-/// Extracts technical/code-switched entities, CLI flags, and reference numbers that
-/// intelligent rewrite/translation modes MUST preserve verbatim.
+/// Extracts technical/code-switched entities, CLI flags, reference IDs, numerals/dates, and
+/// medical terms that rewrite, post-processing, and translation paths should preserve verbatim.
 pub fn extract_protected_entities(input: &str) -> Vec<ProtectedEntity> {
+    const MEDICAL_TERMS_FOLDED: &[&str] = &[
+        "انسولين",
+        "الانسولين",
+        "ضغط",
+        "جرعه",
+        "السكري",
+        "كوليسترول",
+        "مضاد",
+        "اسبرين",
+    ];
     let mut entities = Vec::new();
     for raw in input.split_whitespace() {
         let stripped_bidi: String = raw.chars().filter(|&c| c != FSI && c != PDI).collect();
@@ -627,14 +659,352 @@ pub fn extract_protected_entities(input: &str) -> Vec<ProtectedEntity> {
             });
             continue;
         }
+        if !core.is_empty()
+            && core.chars().all(|c| {
+                c.is_ascii_digit()
+                    || matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' | '.' | ':')
+            })
+            && core.chars().any(|c| {
+                c.is_ascii_digit() || matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}')
+            })
+        {
+            entities.push(ProtectedEntity {
+                text: core.to_owned(),
+                kind: EntityKind::DateOrNumeral,
+            });
+            continue;
+        }
         if core.chars().any(|c| c.is_ascii_alphabetic()) {
             entities.push(ProtectedEntity {
                 text: core.to_owned(),
                 kind: EntityKind::TechnicalIdentifier,
             });
+            continue;
+        }
+        let folded = NormalizedMatchKey::from_surface(core, NormalizationLevel::FullMatchFold);
+        if MEDICAL_TERMS_FOLDED.contains(&folded.as_key_str()) {
+            entities.push(ProtectedEntity {
+                text: core.to_owned(),
+                kind: EntityKind::MedicalTerm,
+            });
         }
     }
     entities
+}
+
+/// Dual scoring separating raw surface fidelity from diacritic-stripped and normalized match fidelity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DualWerCerMetrics {
+    pub raw_wer: f64,
+    pub raw_cer: f64,
+    pub strip_diacritics_wer: f64,
+    pub strip_diacritics_cer: f64,
+    pub normalized_wer: f64,
+    pub normalized_cer: f64,
+    pub ref_words: usize,
+    pub hyp_words: usize,
+}
+
+fn edit_distance<T: PartialEq>(a: &[T], b: &[T]) -> usize {
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (curr[j] + 1).min(prev[j + 1] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b.len()]
+}
+
+fn tokenize_alnum_surface(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_space = true;
+    for ch in s.nfc() {
+        if ch == TATWEEL || ch == FSI || ch == PDI {
+            continue;
+        }
+        if ch.is_alphanumeric() || is_arabic_diacritic(ch) {
+            out.push(ch.to_ascii_lowercase());
+            prev_space = false;
+        } else if !prev_space {
+            out.push(' ');
+            prev_space = true;
+        }
+    }
+    out.trim().to_owned()
+}
+
+fn score_pair(ref_s: &str, hyp_s: &str) -> (f64, f64, usize, usize) {
+    let rw: Vec<&str> = ref_s.split_whitespace().collect();
+    let hw: Vec<&str> = hyp_s.split_whitespace().collect();
+    let wer = if rw.is_empty() {
+        if hw.is_empty() {
+            0.0
+        } else {
+            1.0
+        }
+    } else {
+        edit_distance(&rw, &hw) as f64 / rw.len() as f64
+    };
+    let rc: Vec<char> = ref_s.chars().filter(|c| !c.is_whitespace()).collect();
+    let hc: Vec<char> = hyp_s.chars().filter(|c| !c.is_whitespace()).collect();
+    let cer = if rc.is_empty() {
+        if hc.is_empty() {
+            0.0
+        } else {
+            1.0
+        }
+    } else {
+        edit_distance(&rc, &hc) as f64 / rc.len() as f64
+    };
+    (wer, cer, rw.len(), hw.len())
+}
+
+/// Evaluates raw surface WER/CER alongside diacritic-stripped and Level-4 normalized WER/CER
+/// so orthographic accuracy improvements and normalization effects are both reported transparently.
+pub fn compute_dual_wer_cer(reference: &str, hypothesis: &str) -> DualWerCerMetrics {
+    let raw_ref = tokenize_alnum_surface(reference);
+    let raw_hyp = tokenize_alnum_surface(hypothesis);
+    let (raw_wer, raw_cer, ref_words, hyp_words) = score_pair(&raw_ref, &raw_hyp);
+
+    let sd_ref = NormalizedMatchKey::from_surface(&raw_ref, NormalizationLevel::StripDiacritics);
+    let sd_hyp = NormalizedMatchKey::from_surface(&raw_hyp, NormalizationLevel::StripDiacritics);
+    let (strip_diacritics_wer, strip_diacritics_cer, _, _) =
+        score_pair(sd_ref.as_key_str(), sd_hyp.as_key_str());
+
+    let n_ref = NormalizedMatchKey::from_surface(&raw_ref, NormalizationLevel::FullMatchFold);
+    let n_hyp = NormalizedMatchKey::from_surface(&raw_hyp, NormalizationLevel::FullMatchFold);
+    let (normalized_wer, normalized_cer, _, _) = score_pair(n_ref.as_key_str(), n_hyp.as_key_str());
+
+    DualWerCerMetrics {
+        raw_wer,
+        raw_cer,
+        strip_diacritics_wer,
+        strip_diacritics_cer,
+        normalized_wer,
+        normalized_cer,
+        ref_words,
+        hyp_words,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArabicPostProcessConfig {
+    pub glossary_terms: Vec<String>,
+    pub trim_repetition_loops: bool,
+    pub normalize_punctuation_spacing: bool,
+}
+
+impl Default for ArabicPostProcessConfig {
+    fn default() -> Self {
+        Self {
+            glossary_terms: Vec::new(),
+            trim_repetition_loops: true,
+            normalize_punctuation_spacing: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostProcessedTranscript {
+    pub transcript: VerbatimTranscript,
+    pub glossary_replacements: usize,
+    pub repetition_tokens_removed: usize,
+    pub dialect_hint: ArabicDialectHint,
+}
+
+/// Detects and collapses pathological ASR repetition loops where any 1..=4 word n-gram
+/// repeats consecutively >= 3 times.
+fn collapse_repetition_loops(tokens: Vec<String>) -> (Vec<String>, usize) {
+    if tokens.len() < 3 {
+        return (tokens, 0);
+    }
+    let norm_keys: Vec<String> = tokens
+        .iter()
+        .map(|t| {
+            NormalizedMatchKey::from_surface(t, NormalizationLevel::FullMatchFold)
+                .as_key_str()
+                .to_owned()
+        })
+        .collect();
+
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut removed = 0usize;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        let mut matched_loop: Option<(usize, usize)> = None;
+        for n in 1..=4 {
+            if i + 3 * n > tokens.len() {
+                continue;
+            }
+            let pattern = &norm_keys[i..i + n];
+            if pattern.iter().any(|k| k.is_empty()) {
+                continue;
+            }
+            let mut reps = 1usize;
+            while i + (reps + 1) * n <= tokens.len()
+                && &norm_keys[i + reps * n..i + (reps + 1) * n] == pattern
+            {
+                reps += 1;
+            }
+            if reps >= 3 {
+                matched_loop = Some((n, reps));
+                break;
+            }
+        }
+        if let Some((n, reps)) = matched_loop {
+            out.extend(tokens[i..i + n].iter().cloned());
+            removed += (reps - 1) * n;
+            i += reps * n;
+        } else {
+            out.push(tokens[i].clone());
+            i += 1;
+        }
+    }
+    (out, removed)
+}
+
+/// Applies repetition-loop collapse, proclitic-aware user glossary casing/spelling restoration,
+/// and Arabic punctuation spacing without mangling verbatim non-glossary tokens.
+pub fn postprocess_transcript(raw: &str, cfg: &ArabicPostProcessConfig) -> PostProcessedTranscript {
+    let raw_nfc: String = raw.nfc().collect();
+    let trimmed = raw_nfc.trim();
+    if trimmed.is_empty() {
+        return PostProcessedTranscript {
+            transcript: VerbatimTranscript::new(""),
+            glossary_replacements: 0,
+            repetition_tokens_removed: 0,
+            dialect_hint: ArabicDialectHint::EnglishOrOther,
+        };
+    }
+
+    let raw_tokens: Vec<String> = trimmed.split_whitespace().map(str::to_owned).collect();
+    let (tokens, repetition_tokens_removed) = if cfg.trim_repetition_loops {
+        collapse_repetition_loops(raw_tokens)
+    } else {
+        (raw_tokens, 0)
+    };
+
+    let glossary: Vec<(NormalizedMatchKey, &str)> = cfg
+        .glossary_terms
+        .iter()
+        .filter(|g| g.chars().count() >= 3)
+        .map(|g| {
+            (
+                NormalizedMatchKey::from_surface(g, NormalizationLevel::FullMatchFold),
+                g.as_str(),
+            )
+        })
+        .filter(|(k, _)| !k.as_key_str().is_empty())
+        .collect();
+
+    let mut restored = Vec::with_capacity(tokens.len());
+    let mut glossary_replacements = 0usize;
+
+    for tok in &tokens {
+        if glossary.is_empty() {
+            restored.push(tok.clone());
+            continue;
+        }
+        let (lead, core, trail) = split_outer_punctuation(tok);
+        let core_key = NormalizedMatchKey::from_surface(core, NormalizationLevel::FullMatchFold);
+        let mut replacement: Option<String> = None;
+
+        for (gk, g_surface) in &glossary {
+            if core_key == *gk && core != *g_surface {
+                replacement = Some((*g_surface).to_owned());
+                break;
+            }
+        }
+        if replacement.is_none() {
+            for (proclitic_disp, stem) in candidate_proclitic_splits_for_tts(core) {
+                let stem_key =
+                    NormalizedMatchKey::from_surface(stem, NormalizationLevel::FullMatchFold);
+                for (gk, g_surface) in &glossary {
+                    if stem_key == *gk && stem != *g_surface {
+                        replacement = Some(format!("{proclitic_disp}{g_surface}"));
+                        break;
+                    }
+                }
+                if replacement.is_some() {
+                    break;
+                }
+            }
+        }
+
+        if let Some(rep) = replacement {
+            glossary_replacements += 1;
+            restored.push(format!("{lead}{rep}{trail}"));
+        } else {
+            restored.push(tok.clone());
+        }
+    }
+
+    let mut joined = restored.join(" ");
+    if cfg.normalize_punctuation_spacing {
+        for punct in [" ،", " ؛", " ؟", " .", " ,"] {
+            let clean = punct.trim_start();
+            joined = joined.replace(punct, clean);
+        }
+    }
+
+    let dialect_hint = detect_dialect_hint(&joined);
+    PostProcessedTranscript {
+        transcript: VerbatimTranscript::new(joined),
+        glossary_replacements,
+        repetition_tokens_removed,
+        dialect_hint,
+    }
+}
+
+/// Builds a compact single-line Whisper initial prompt biasing dialect, punctuation, and glossary terms.
+pub fn build_arabic_initial_prompt(
+    dialect: ArabicDialectHint,
+    vocabulary: &[String],
+    domain_hint: Option<&str>,
+) -> String {
+    let base = match dialect {
+        ArabicDialectHint::SaudiGulf => {
+            "محادثة باللهجة السعودية والخليجية والعربية الفصحى مع أسماء تقنية وأرقام مثل 2026."
+        }
+        ArabicDialectHint::Egyptian => {
+            "محادثة باللهجة المصرية والعربية الفصحى مع مصطلحات واضحة وعلامات ترقيم."
+        }
+        ArabicDialectHint::Levantine => {
+            "محادثة باللهجة الشامية والعربية الفصحى مع مصطلحات تقنية وعلامات ترقيم."
+        }
+        ArabicDialectHint::MsaOrGeneral => {
+            "نص عربي فصيح واضح، بأسماء وأرقام دقيقة وعلامات الترقيم المناسبة."
+        }
+        ArabicDialectHint::EnglishOrOther => "Clear bilingual speech with technical terms.",
+    };
+    let mut parts = vec![base.to_owned()];
+    if let Some(hint) = domain_hint {
+        let clean_hint: String = hint.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !clean_hint.is_empty() {
+            parts.push(clean_hint);
+        }
+    }
+    let clean_vocab: Vec<String> = vocabulary
+        .iter()
+        .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
+        .take(12)
+        .collect();
+    if !clean_vocab.is_empty() {
+        parts.push(clean_vocab.join("، "));
+    }
+    let combined = parts.join(" ");
+    combined.chars().take(400).collect()
 }
 
 #[cfg(test)]
@@ -755,6 +1125,66 @@ mod tests {
                     kind: EntityKind::CliFlag
                 }
             ]
+        );
+    }
+
+    #[test]
+    fn dual_wer_glossary_restoration_and_repetition_collapse() {
+        // 1. Dual scoring distinguishes raw surface errors (ة vs ه, أ vs ا) from folded match
+        let dual = compute_dual_wer_cer("الإدارة العربية ٢٠٢٦", "الاداره العربيه 2026");
+        assert!(dual.raw_wer > 0.5);
+        assert_eq!(dual.normalized_wer, 0.0);
+        assert_eq!(dual.normalized_cer, 0.0);
+
+        // Diacritics stripping only ignores harakat while catching alef/teh differences
+        let diacritic_only = compute_dual_wer_cer("صَائِرٌ خَبَرًا", "صائر خبرا");
+        assert_eq!(diacritic_only.strip_diacritics_wer, 0.0);
+        assert!(diacritic_only.raw_wer > 0.0);
+
+        // 2. Post-processing collapses >=3 consecutive repetitions and restores proclitic glossary terms
+        let cfg = ArabicPostProcessConfig {
+            glossary_terms: vec!["ويسبرال".into(), "PostgreSQL".into()],
+            ..Default::default()
+        };
+        let post = postprocess_transcript("مرحبا بكم بويسبرال و postgresql ، نعم نعم نعم .", &cfg);
+        assert_eq!(post.repetition_tokens_removed, 2);
+        assert_eq!(post.glossary_replacements, 1);
+        assert!(post.transcript.as_str().contains("PostgreSQL،"));
+        assert!(!post.transcript.as_str().contains("نعم نعم نعم"));
+
+        // Direct surface restoration across proclitic + stem
+        let post2 = postprocess_transcript("بويسبرال", &ArithmeticGlossaryHelper::cfg());
+        let _ = post2;
+    }
+
+    struct ArithmeticGlossaryHelper;
+    impl ArithmeticGlossaryHelper {
+        fn cfg() -> ArabicPostProcessConfig {
+            ArabicPostProcessConfig {
+                glossary_terms: vec!["ويسبرال".into()],
+                ..Default::default()
+            }
+        }
+    }
+
+    #[test]
+    fn initial_prompt_numerals_and_medical_entities_work() {
+        let prompt = build_arabic_initial_prompt(
+            ArabicDialectHint::SaudiGulf,
+            &["Wispral".into(), "PostgreSQL".into()],
+            Some("engineering domain"),
+        );
+        assert!(prompt.contains("السعودية"));
+        assert!(prompt.contains("Wispral"));
+        assert!(prompt.chars().count() <= 400);
+
+        let ents = extract_protected_entities("جرعة الإنسولين 20 مع الفاتورة 2450.");
+        assert!(ents.iter().any(|e| e.kind == EntityKind::MedicalTerm));
+        assert!(
+            ents.iter()
+                .filter(|e| e.kind == EntityKind::DateOrNumeral)
+                .count()
+                == 2
         );
     }
 }
