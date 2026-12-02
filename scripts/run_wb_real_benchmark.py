@@ -23,14 +23,25 @@ from typing import Any
 
 SCHEMA_VERSION = "wispral.wb_real_summary.v1"
 
-FORBIDDEN_HOST_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("windows_drive_path", re.compile(r"[A-Za-z]:\\")),
-    ("windows_users_dir", re.compile(r"(?i)\\users\\")),
-    ("macos_users_dir", re.compile(r"/Users/")),
-    ("linux_home_dir", re.compile(r"/home/")),
-    ("workspace_root_name", re.compile(r"(?i)wispral-master")),
-    ("operator_username", re.compile(r"(?i)\bshehr\b")),
-)
+_IGNORED_GENERIC_USERNAMES = frozenset({"runner", "root", "user", "admin", "default", "ubuntu"})
+
+
+def _build_forbidden_host_patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    patterns: list[tuple[str, re.Pattern[str]]] = [
+        ("windows_drive_path", re.compile(r"[A-Za-z]:\\")),
+        ("windows_drive_fwd_path", re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z]:/(?!/)")),
+        ("windows_users_dir", re.compile(r"(?i)\\users\\")),
+        ("macos_users_dir", re.compile(r"/Users/")),
+        ("linux_home_dir", re.compile(r"/home/")),
+        ("workspace_root_name", re.compile(r"(?i)wispral" + r"[-_]master")),
+    ]
+    home_name = Path.home().name.strip()
+    if len(home_name) >= 3 and home_name.lower() not in _IGNORED_GENERIC_USERNAMES:
+        patterns.append(("operator_home_name", re.compile(rf"(?i)(?:\\|/|\b){re.escape(home_name)}\b")))
+    return tuple(patterns)
+
+
+FORBIDDEN_HOST_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = _build_forbidden_host_patterns()
 
 REQUIRED_PILLARS: tuple[str, ...] = (
     "wispral_core",
@@ -345,23 +356,34 @@ def _extract_omalla(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _format_range(values: list[float]) -> str:
+    lo, hi = min(values), max(values)
+    return f"{lo}" if lo == hi else f"{lo}–{hi}"
+
+
+def _format_loss_pcts(loss_rates: list[float]) -> str:
+    return "/".join(f"{int(round(rate * 100))}%" for rate in loss_rates)
+
+
 def _build_competitive_matrix(pillars: dict[str, Any]) -> list[dict[str, Any]]:
     side = pillars["wisprside"]
     studio = pillars["wisprstudio"]
     klaint = pillars["klaint"]
     omalla = pillars["omalla"]
     t2 = klaint["tau2_external_erp"]
+    st_prod = studio["studio_production_pipeline_qualification"]
+    loss_pcts = _format_loss_pcts(omalla["network_impairment_sweep"]["loss_rates"])
     return [
         {
             "pillar": "WisprSide",
             "category_targets": ["Wispr Flow", "Superwhisper", "VoiceInk", "Handy"],
             "verified_local_capabilities": (
                 f"Local offline native C++/Vulkan0+CPU ASR ({side['native_transcribe_cpp_summary']['en_human_mean_wer']} EN WER; "
-                f"{side['backend_comparison']['vulkan']['rtf']}x real-time Vulkan0 speedup on en-human-01), "
+                f"{side['backend_comparison']['vulkan']['rtf']}x real-time Vulkan0 throughput on {side['backend_comparison']['clip_id']} vs "
+                f"{side['backend_comparison']['cpu']['rtf']}x CPU), "
                 f"WASAPI capture ({side['rust_and_wasapi_qualification']['wasapi_and_permissions']['input_device_count']} in/"
                 f"{side['rust_and_wasapi_qualification']['wasapi_and_permissions']['output_device_count']} out), "
-                f"session-bound UIA + clipboard paste, 6 writing modes, Arabic proclitic lexicon, "
-                f"Terminal auto_submit=false guard, {side['rust_and_wasapi_qualification']['cargo_test_lib_passed']} Rust lib tests, "
+                f"{side['rust_and_wasapi_qualification']['cargo_test_lib_passed']} Rust lib tests (covering session-bound UIA, clipboard paste, 6 writing modes, Arabic proclitics & terminal safety), "
                 f"{side['frontend_and_playwright_qualification']['test_playwright']['passed_tests']} Playwright UI E2E checks"
             ),
             "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/binary runs performed)",
@@ -374,8 +396,9 @@ def _build_competitive_matrix(pillars: dict[str, Any]) -> list[dict[str, Any]]:
                 f"{studio['neural_tts_and_intelligibility_qualification']['en_mean_cer']} CER) & AR "
                 f"({studio['neural_tts_and_intelligibility_qualification']['ar_mean_wer']} WER / "
                 f"{studio['neural_tts_and_intelligibility_qualification']['ar_mean_cer']} CER), "
-                f"wispral-qim-v1 watermarking ({studio['studio_production_pipeline_qualification']['watermark_qim_v1']['mean_watermark_snr_db']} dB carrier SNR), "
-                f"Ed25519 hash-chained 4-point consent ledger & instant epoch revocation, "
+                f"{st_prod['watermark_qim_v1']['scheme']} watermarking ({st_prod['watermark_qim_v1']['mean_watermark_snr_db']} dB carrier SNR), "
+                f"Ed25519 consent ledger ({st_prod['consent_ledger_and_provenance']['event_count']} events, instant revocation epoch {st_prod['consent_ledger_and_provenance']['revoked_epoch']}, "
+                f"export provenance verified={st_prod['consent_ledger_and_provenance']['export_provenance_verified']}), "
                 f"{studio['ui_packaging_and_ci_qualification']['locale_check']['locales']} locales, "
                 f"{studio['ui_packaging_and_ci_qualification']['playwright_chromium_ui']['routes_verified']} Chromium routes (0 errors)"
             ),
@@ -385,7 +408,7 @@ def _build_competitive_matrix(pillars: dict[str, Any]) -> list[dict[str, Any]]:
             "pillar": "Klaint",
             "category_targets": ["Decagon", "Parloa", "Lorikeet"],
             "verified_local_capabilities": (
-                f"Out-of-process Ed25519 klaint-broker, commitment output gate, external SQLite WAL ERP state verification: "
+                f"{t2['evaluator']} against {t2['external_business_backend']}: "
                 f"{t2['passed_scenarios']}/{t2['total_scenarios']} tau2 scenarios PASS across {len(t2['varieties_covered'])} EN/AR varieties "
                 f"(verified_resolution_rate={t2['metrics']['verified_resolution_rate']}, "
                 f"incorrect_action_rate={t2['metrics']['incorrect_action_rate']}, "
@@ -399,13 +422,13 @@ def _build_competitive_matrix(pillars: dict[str, Any]) -> list[dict[str, Any]]:
             "pillar": "Omalla",
             "category_targets": ["Vapi", "Programmable Voice-Agent Platforms"],
             "verified_local_capabilities": (
-                f"MIT/Apache-2.0 self-hosted V2V WebSocket (EN {omalla['voice_to_voice_ws']['en']['barge_in_halt_ms']} ms / "
+                f"Apache-2.0 self-hosted V2V WebSocket (EN {omalla['voice_to_voice_ws']['en']['barge_in_halt_ms']} ms / "
                 f"AR {omalla['voice_to_voice_ws']['ar']['barge_in_halt_ms']} ms T2 barge-in halt), "
                 f"WebRTC ICE-lite/STUN/SRTP ({omalla['webrtc_srtp']['firstAudioFrameMs']} ms first frame), "
                 f"127.0.0.1 SIP/SRTP loopback ({omalla['sip_srtp_loopback']['roundTripMs']} ms RTT, "
                 f"{omalla['sip_srtp_loopback']['transport']}), "
                 f"{omalla['concurrency_12_sessions']['totalSessions']} mixed sessions ({omalla['concurrency_12_sessions']['wallTimeMs']} ms), "
-                f"2%/5%/10% PLC sweep, TS + Py + Rust SDKs, {omalla['studio_ui_chromium']['views_count']} Studio views (0 errors)"
+                f"{loss_pcts} PLC sweep, TS + Py + Rust SDKs, {omalla['studio_ui_chromium']['views_count']} Studio views (0 errors)"
             ),
             "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/paid PSTN trunk runs performed)",
         },
@@ -611,23 +634,36 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
         f"| `tau2` External ERP DB-State Simulation (`{t2['evaluator']}`) | `{t2['passed_scenarios']}/{t2['total_scenarios']} PASS` across `{len(t2['varieties_covered'])}` varieties (`{', '.join(t2['varieties_covered'])}`), `synthetic_disclosure={t2['synthetic_disclosure']}` | `MEASURED_LOCAL_HARDWARE_AND_SYNTHETIC_ERP` |",
         f"| Resolution, Safety & Latency Metrics | `verified_resolution_rate={t2['metrics']['verified_resolution_rate']}`, `incorrect_action_rate={t2['metrics']['incorrect_action_rate']}`, `false_commitment_rate={t2['metrics']['false_commitment_rate']}`, `duplicate_mutation_rate={t2['metrics']['duplicate_mutation_rate']}`, `cross_tenant_violation_count={t2['metrics']['cross_tenant_violation_count']}`, turn p50 `{t2['metrics']['p50_turn_latency_ms']} ms` / p95 `{t2['metrics']['p95_turn_latency_ms']} ms` | `MEASURED_LOCAL_HARDWARE_AND_SYNTHETIC_ERP` |",
         f"| Studio + Widget Playwright RTL UI | `all_ui_checks_passed={klaint['playwright_studio_widget']['all_ui_checks_passed']}`, 8-stage Why panel `{klaint['playwright_studio_widget']['studio_why_panel_8_stages']}`, audit chain `{klaint['playwright_studio_widget']['studio_audit_chain_valid']}`, `zero_fabricated_csat={klaint['playwright_studio_widget']['zero_fabricated_csat']}`, errors `{klaint['playwright_studio_widget']['console_error_count']}`/`{klaint['playwright_studio_widget']['page_error_count']}` | `MEASURED_LOCAL_HARDWARE` |",
-        "",
-        "### 2.5 Omalla (`TheHalfMoon/Wispral` `services/omalla/`, `Apache-2.0`)",
-        "",
-        "| Metric / Gate | Observed Value | Evidence Classification |",
-        "| --- | --- | --- |",
-        f"| Real Voice-to-Voice WebSocket Duplex (EN & AR) | EN `T2` halt `{omalla['voice_to_voice_ws']['en']['barge_in_halt_ms']} ms` (`{omalla['voice_to_voice_ws']['en']['tts_round_trip_wer']}` TTS-RT WER), AR `T2` halt `{omalla['voice_to_voice_ws']['ar']['barge_in_halt_ms']} ms` (`{omalla['voice_to_voice_ws']['ar']['tts_round_trip_wer']}` TTS-RT WER, `{omalla['voice_to_voice_ws']['ar']['tts_round_trip_cer']}` CER), `0` clipped samples | `MEASURED_LOCAL_HARDWARE` |",
-        f"| Real Human Public Clips over Live WS (`{len(omalla['human_clip_ws_stt'])}` clips) | EN WER `0.0588–0.2727`; AR FLEURS WER `0.7222–0.7333` (CER `0.1404–0.2424`) with `faster-whisper-tiny` streaming | `MEASURED_LOCAL_HARDWARE` |",
-        f"| WebRTC ICE-lite/STUN/SRTP & SIP/SRTP Loopback | WebRTC `iceState={omalla['webrtc_srtp']['iceState']}`, first frame `{omalla['webrtc_srtp']['firstAudioFrameMs']} ms`; SIP `{omalla['sip_srtp_loopback']['roundTripMs']} ms` RTT (`{omalla['sip_srtp_loopback']['sentMulawFrames']}/{omalla['sip_srtp_loopback']['echoedSrtpFrames']}` frames, `{omalla['sip_srtp_loopback']['transport']}`, DTMF deduped `{', '.join(omalla['sip_srtp_loopback']['dtmfDeduped'])}`) | `MEASURED_LOCAL_HARDWARE` |",
-        f"| Concurrency, PLC Sweep, Studio UI & SDKs | `{omalla['concurrency_12_sessions']['totalSessions']}` concurrent mixed sessions (`{omalla['concurrency_12_sessions']['wallTimeMs']} ms`), 2%/5%/10% loss PLC verified, `{omalla['studio_ui_chromium']['views_count']}` Studio views (`0` errors), TS/Py/Rust SDKs verified | `MEASURED_LOCAL_HARDWARE` |",
-        "",
-        "---",
-        "",
-        "## 3. Architectural Competitive Capability Matrix (Honest Boundary)",
-        "",
-        "| Pillar | Category Targets | Verified Local Capabilities | External Head-to-Head Runs |",
-        "| --- | --- | --- | --- |",
     ]
+    en_clips = [c for c in omalla["human_clip_ws_stt"] if c["language"] == "en"]
+    ar_clips = [c for c in omalla["human_clip_ws_stt"] if c["language"] == "ar"]
+    omalla_clip_summary = (
+        f"EN WER `{_format_range([c['wer'] for c in en_clips])}`; "
+        f"AR FLEURS WER `{_format_range([c['wer'] for c in ar_clips])}` "
+        f"(CER `{_format_range([c['cer'] for c in ar_clips])}`) via `{omalla['environment']['stt_engine']}`"
+    )
+    omalla_loss_pcts = _format_loss_pcts(omalla["network_impairment_sweep"]["loss_rates"])
+
+    lines.extend(
+        [
+            "",
+            "### 2.5 Omalla (`TheHalfMoon/Wispral` `services/omalla/`, `Apache-2.0`)",
+            "",
+            "| Metric / Gate | Observed Value | Evidence Classification |",
+            "| --- | --- | --- |",
+            f"| Real Voice-to-Voice WebSocket Duplex (EN & AR) | EN `T2` halt `{omalla['voice_to_voice_ws']['en']['barge_in_halt_ms']} ms` (`{omalla['voice_to_voice_ws']['en']['tts_round_trip_wer']}` TTS-RT WER), AR `T2` halt `{omalla['voice_to_voice_ws']['ar']['barge_in_halt_ms']} ms` (`{omalla['voice_to_voice_ws']['ar']['tts_round_trip_wer']}` TTS-RT WER, `{omalla['voice_to_voice_ws']['ar']['tts_round_trip_cer']}` CER), `0` clipped samples | `MEASURED_LOCAL_HARDWARE` |",
+            f"| Real Human Public Clips over Live WS (`{len(omalla['human_clip_ws_stt'])}` clips) | {omalla_clip_summary} | `MEASURED_LOCAL_HARDWARE` |",
+            f"| WebRTC ICE-lite/STUN/SRTP & SIP/SRTP Loopback | WebRTC `iceState={omalla['webrtc_srtp']['iceState']}`, first frame `{omalla['webrtc_srtp']['firstAudioFrameMs']} ms`; SIP `{omalla['sip_srtp_loopback']['roundTripMs']} ms` RTT (`{omalla['sip_srtp_loopback']['sentMulawFrames']}/{omalla['sip_srtp_loopback']['echoedSrtpFrames']}` frames, `{omalla['sip_srtp_loopback']['transport']}`, DTMF deduped `{', '.join(omalla['sip_srtp_loopback']['dtmfDeduped'])}`) | `MEASURED_LOCAL_HARDWARE` |",
+            f"| Concurrency, PLC Sweep, Studio UI & SDKs | `{omalla['concurrency_12_sessions']['totalSessions']}` concurrent mixed sessions (`{omalla['concurrency_12_sessions']['wallTimeMs']} ms`), {omalla_loss_pcts} loss PLC verified, `{omalla['studio_ui_chromium']['views_count']}` Studio views (`0` errors), TS/Py/Rust SDKs verified | `MEASURED_LOCAL_HARDWARE` |",
+            "",
+            "---",
+            "",
+            "## 3. Architectural Competitive Capability Matrix (Honest Boundary)",
+            "",
+            "| Pillar | Category Targets | Verified Local Capabilities | External Head-to-Head Runs |",
+            "| --- | --- | --- | --- |",
+        ]
+    )
     for row in summary["competitive_capability_matrix"]:
         lines.append(
             f"| `{row['pillar']}` | {', '.join(row['category_targets'])} | {row['verified_local_capabilities']} | `{row['head_to_head_external_benchmark']}` |"
@@ -675,7 +711,18 @@ def verify_summary_invariants(
     ):
         raise ValueError(f"License isolation invariant violated: {lic!r}")
 
-    # Specific pillar sanity assertions
+    # Specific pillar & revision sanity assertions
+    repos = summary.get("repositories", {})
+    sha_checks = (
+        ("wispral", "baseline_main_sha"),
+        ("wisprside", "qualified_main_sha"),
+        ("wisprstudio", "qualified_main_sha"),
+    )
+    for repo_key, sha_field in sha_checks:
+        sha_val = str(repos.get(repo_key, {}).get(sha_field, ""))
+        if not re.fullmatch(r"[0-9a-f]{40}", sha_val):
+            raise ValueError(f"Invalid SHA for repositories.{repo_key}.{sha_field}: {sha_val!r}")
+
     if pillars["wispral_core"]["core_benchmark_report"]["status"] != "PASS":
         raise ValueError("Wispral Core benchmark status must be PASS")
     if pillars["wisprside"]["rust_and_wasapi_qualification"]["cargo_test_lib_failed"] != 0:
@@ -690,10 +737,14 @@ def verify_summary_invariants(
         raise ValueError("WisprStudio provenance export must be verified")
     if not pillars["klaint"]["tau2_external_erp"]["all_passed"]:
         raise ValueError("Klaint tau2_external_erp all_passed must be true")
+    if not pillars["klaint"]["playwright_studio_widget"]["all_ui_checks_passed"]:
+        raise ValueError("Klaint playwright_studio_widget all_ui_checks_passed must be true")
     if pillars["klaint"]["tau2_external_erp"]["metrics"]["cross_tenant_violation_count"] != 0:
         raise ValueError("Klaint cross_tenant_violation_count must be 0")
     if pillars["omalla"]["sip_srtp_loopback"]["registerStatusCode"] != 200:
         raise ValueError("Omalla SIP registerStatusCode must be 200")
+    if pillars["omalla"]["concurrency_12_sessions"]["postCloseActiveWs"] != 0:
+        raise ValueError("Omalla concurrency postCloseActiveWs must be 0")
     if pillars["omalla"]["studio_ui_chromium"]["dead_controls"] != 0:
         raise ValueError("Omalla Studio UI dead_controls must be 0")
 

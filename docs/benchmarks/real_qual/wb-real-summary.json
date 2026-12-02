@@ -1,6 +1,6 @@
 {
   "schema_version": "wispral.wb_real_summary.v1",
-  "generated_at_utc": "2026-12-02T03:47:59Z",
+  "generated_at_utc": "2026-12-02T03:58:19Z",
   "evidence_policy": "AGENTS.md §3 — MEASURED_LOCAL_HARDWARE vs RELEASE_GATE_TARGET (NOT_MEASURED)",
   "repositories": {
     "wispral": {
@@ -785,7 +785,7 @@
         "VoiceInk",
         "Handy"
       ],
-      "verified_local_capabilities": "Local offline native C++/Vulkan0+CPU ASR (0.1007 EN WER; 10.823x real-time Vulkan0 speedup on en-human-01), WASAPI capture (1 in/1 out), session-bound UIA + clipboard paste, 6 writing modes, Arabic proclitic lexicon, Terminal auto_submit=false guard, 346 Rust lib tests, 5 Playwright UI E2E checks",
+      "verified_local_capabilities": "Local offline native C++/Vulkan0+CPU ASR (0.1007 EN WER; 10.823x real-time Vulkan0 throughput on en-human-01 vs 0.724x CPU), WASAPI capture (1 in/1 out), 346 Rust lib tests (covering session-bound UIA, clipboard paste, 6 writing modes, Arabic proclitics & terminal safety), 5 Playwright UI E2E checks",
       "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/binary runs performed)"
     },
     {
@@ -793,7 +793,7 @@
       "category_targets": [
         "Commercial Voice & Dubbing Studios"
       ],
-      "verified_local_capabilities": "AGPL-3.0-only self-hosted Piper TTS EN (0.1159 WER / 0.033 CER) & AR (0.1056 WER / 0.0262 CER), wispral-qim-v1 watermarking (56.09 dB carrier SNR), Ed25519 hash-chained 4-point consent ledger & instant epoch revocation, 22 locales, 11 Chromium routes (0 errors)",
+      "verified_local_capabilities": "AGPL-3.0-only self-hosted Piper TTS EN (0.1159 WER / 0.033 CER) & AR (0.1056 WER / 0.0262 CER), wispral-qim-v1 watermarking (56.09 dB carrier SNR), Ed25519 consent ledger (2 events, instant revocation epoch 1, export provenance verified=True), 22 locales, 11 Chromium routes (0 errors)",
       "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/MOS runs performed)"
     },
     {
@@ -803,7 +803,7 @@
         "Parloa",
         "Lorikeet"
       ],
-      "verified_local_capabilities": "Out-of-process Ed25519 klaint-broker, commitment output gate, external SQLite WAL ERP state verification: 36/36 tau2 scenarios PASS across 6 EN/AR varieties (verified_resolution_rate=1.0, incorrect_action_rate=0.0, false_commitment_rate=0.0, cross_tenant_violation_count=0), Studio+Widget RTL UI passed (0 fabricated CSAT)",
+      "verified_local_capabilities": "tau2-external-erp-db-state-sha256 against ExternalBusinessSystemServer(loopback-http+external-sqlite-wal): 36/36 tau2 scenarios PASS across 6 EN/AR varieties (verified_resolution_rate=1.0, incorrect_action_rate=0.0, false_commitment_rate=0.0, cross_tenant_violation_count=0), Studio+Widget RTL UI passed (0 fabricated CSAT)",
       "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/production CX runs performed)"
     },
     {
@@ -812,7 +812,7 @@
         "Vapi",
         "Programmable Voice-Agent Platforms"
       ],
-      "verified_local_capabilities": "MIT/Apache-2.0 self-hosted V2V WebSocket (EN 0.72 ms / AR 0.58 ms T2 barge-in halt), WebRTC ICE-lite/STUN/SRTP (2065.83 ms first frame), 127.0.0.1 SIP/SRTP loopback (34.84 ms RTT, udp-srtp-aes_cm_128_hmac_sha1_80), 12 mixed sessions (92.29 ms), 2%/5%/10% PLC sweep, TS + Py + Rust SDKs, 8 Studio views (0 errors)",
+      "verified_local_capabilities": "Apache-2.0 self-hosted V2V WebSocket (EN 0.72 ms / AR 0.58 ms T2 barge-in halt), WebRTC ICE-lite/STUN/SRTP (2065.83 ms first frame), 127.0.0.1 SIP/SRTP loopback (34.84 ms RTT, udp-srtp-aes_cm_128_hmac_sha1_80), 12 mixed sessions (92.29 ms), 2%/5%/10% PLC sweep, TS + Py + Rust SDKs, 8 Studio views (0 errors)",
       "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/paid PSTN trunk runs performed)"
     }
   ],

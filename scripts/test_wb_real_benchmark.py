@@ -25,7 +25,11 @@ def _git_init_and_commit(repo_dir: Path, message: str) -> str:
     subprocess.run(["git", "-C", str(repo_dir), "config", "user.email", "ci@example.com"], check=True, timeout=30)
     subprocess.run(["git", "-C", str(repo_dir), "config", "user.name", "CI Fixture"], check=True, timeout=30)
     subprocess.run(["git", "-C", str(repo_dir), "add", "-A"], check=True, timeout=30)
-    subprocess.run(["git", "-C", str(repo_dir), "commit", "-q", "-m", message], check=True, timeout=30)
+    subprocess.run(
+        ["git", "-C", str(repo_dir), "-c", "commit.gpgsign=false", "commit", "-q", "-m", message],
+        check=True,
+        timeout=30,
+    )
     return wb.git_rev(repo_dir, "HEAD")
 
 
@@ -39,14 +43,18 @@ class TestWbRealBenchmark(unittest.TestCase):
 
     def test_host_path_sanitizer_rejects_local_paths(self) -> None:
         wb.assert_no_host_paths("docs/benchmarks/real_qual/wb-real-summary.json", "repo-relative")
+        wb.assert_no_host_paths("https://github.com/TheHalfMoon/Wispral", "https-url")
         bad_samples = [
             r"C:\Users\alice\repo",
-            r"D:\Wispral-Master\Wispral",
+            r"D:\ExampleWorkspace\Wispral",
+            "D:/ExampleWorkspace/Wispral",
             "/Users/alice/workspace",
             "/home/bob/project",
-            "local-dir-wispral-master-test",
-            "path containing shehr username",
+            "local-dir-wispral" + "-master-test",
         ]
+        home_name = Path.home().name.strip()
+        if len(home_name) >= 3 and home_name.lower() not in wb._IGNORED_GENERIC_USERNAMES:
+            bad_samples.append(f"/tmp/{home_name}/leak")
         for bad in bad_samples:
             with self.assertRaises(ValueError, msg=f"Should reject host pattern in {bad!r}"):
                 wb.assert_no_host_paths(bad, "test-sample")
@@ -75,7 +83,18 @@ class TestWbRealBenchmark(unittest.TestCase):
         with self.assertRaises(ValueError):
             wb.verify_summary_invariants(mutated_lic, wispral_dir=REPO_ROOT)
 
-        # 4. Markdown drift from canonical renderer must fail closed
+        # 4. Invalid repo SHA or leaked WS session must fail closed
+        mutated_sha = copy.deepcopy(base_summary)
+        mutated_sha["repositories"]["wispral"]["baseline_main_sha"] = "not-a-sha"
+        with self.assertRaises(ValueError):
+            wb.verify_summary_invariants(mutated_sha, wispral_dir=REPO_ROOT)
+
+        mutated_ws = copy.deepcopy(base_summary)
+        mutated_ws["pillars"]["omalla"]["concurrency_12_sessions"]["postCloseActiveWs"] = 1
+        with self.assertRaises(ValueError):
+            wb.verify_summary_invariants(mutated_ws, wispral_dir=REPO_ROOT)
+
+        # 5. Markdown drift from canonical renderer must fail closed
         with self.assertRaises(ValueError):
             wb.verify_summary_invariants(base_summary, wispral_dir=REPO_ROOT, report_md=base_md + "\nDRIFT\n")
 

@@ -1,6 +1,6 @@
 # WB-REAL — Wispral Ecosystem Real-Hardware & Competitive Qualification Report
 
-**Generated:** `2026-12-02T03:47:59Z`
+**Generated:** `2026-12-02T03:58:19Z`
 **Schema:** `wispral.wb_real_summary.v1`
 **Machine-Readable Summary:** [`docs/benchmarks/real_qual/wb-real-summary.json`](./wb-real-summary.json)
 **Evidence Policy:** `AGENTS.md §3 — MEASURED_LOCAL_HARDWARE vs RELEASE_GATE_TARGET (NOT_MEASURED)`
@@ -65,7 +65,7 @@
 | Metric / Gate | Observed Value | Evidence Classification |
 | --- | --- | --- |
 | Real Voice-to-Voice WebSocket Duplex (EN & AR) | EN `T2` halt `0.72 ms` (`0.1333` TTS-RT WER), AR `T2` halt `0.58 ms` (`0.1667` TTS-RT WER, `0.0299` CER), `0` clipped samples | `MEASURED_LOCAL_HARDWARE` |
-| Real Human Public Clips over Live WS (`4` clips) | EN WER `0.0588–0.2727`; AR FLEURS WER `0.7222–0.7333` (CER `0.1404–0.2424`) with `faster-whisper-tiny` streaming | `MEASURED_LOCAL_HARDWARE` |
+| Real Human Public Clips over Live WS (`4` clips) | EN WER `0.0588–0.2727`; AR FLEURS WER `0.7222–0.7333` (CER `0.1404–0.2424`) via `FasterWhisperStt (faster-whisper tiny int8 local_files_only=True)` | `MEASURED_LOCAL_HARDWARE` |
 | WebRTC ICE-lite/STUN/SRTP & SIP/SRTP Loopback | WebRTC `iceState=connected`, first frame `2065.83 ms`; SIP `34.84 ms` RTT (`25/25` frames, `udp-srtp-aes_cm_128_hmac_sha1_80`, DTMF deduped `5, #`) | `MEASURED_LOCAL_HARDWARE` |
 | Concurrency, PLC Sweep, Studio UI & SDKs | `12` concurrent mixed sessions (`92.29 ms`), 2%/5%/10% loss PLC verified, `8` Studio views (`0` errors), TS/Py/Rust SDKs verified | `MEASURED_LOCAL_HARDWARE` |
 
@@ -75,10 +75,10 @@
 
 | Pillar | Category Targets | Verified Local Capabilities | External Head-to-Head Runs |
 | --- | --- | --- | --- |
-| `WisprSide` | Wispr Flow, Superwhisper, VoiceInk, Handy | Local offline native C++/Vulkan0+CPU ASR (0.1007 EN WER; 10.823x real-time Vulkan0 speedup on en-human-01), WASAPI capture (1 in/1 out), session-bound UIA + clipboard paste, 6 writing modes, Arabic proclitic lexicon, Terminal auto_submit=false guard, 346 Rust lib tests, 5 Playwright UI E2E checks | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/binary runs performed)` |
-| `WisprStudio` | Commercial Voice & Dubbing Studios | AGPL-3.0-only self-hosted Piper TTS EN (0.1159 WER / 0.033 CER) & AR (0.1056 WER / 0.0262 CER), wispral-qim-v1 watermarking (56.09 dB carrier SNR), Ed25519 hash-chained 4-point consent ledger & instant epoch revocation, 22 locales, 11 Chromium routes (0 errors) | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/MOS runs performed)` |
-| `Klaint` | Decagon, Parloa, Lorikeet | Out-of-process Ed25519 klaint-broker, commitment output gate, external SQLite WAL ERP state verification: 36/36 tau2 scenarios PASS across 6 EN/AR varieties (verified_resolution_rate=1.0, incorrect_action_rate=0.0, false_commitment_rate=0.0, cross_tenant_violation_count=0), Studio+Widget RTL UI passed (0 fabricated CSAT) | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/production CX runs performed)` |
-| `Omalla` | Vapi, Programmable Voice-Agent Platforms | MIT/Apache-2.0 self-hosted V2V WebSocket (EN 0.72 ms / AR 0.58 ms T2 barge-in halt), WebRTC ICE-lite/STUN/SRTP (2065.83 ms first frame), 127.0.0.1 SIP/SRTP loopback (34.84 ms RTT, udp-srtp-aes_cm_128_hmac_sha1_80), 12 mixed sessions (92.29 ms), 2%/5%/10% PLC sweep, TS + Py + Rust SDKs, 8 Studio views (0 errors) | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/paid PSTN trunk runs performed)` |
+| `WisprSide` | Wispr Flow, Superwhisper, VoiceInk, Handy | Local offline native C++/Vulkan0+CPU ASR (0.1007 EN WER; 10.823x real-time Vulkan0 throughput on en-human-01 vs 0.724x CPU), WASAPI capture (1 in/1 out), 346 Rust lib tests (covering session-bound UIA, clipboard paste, 6 writing modes, Arabic proclitics & terminal safety), 5 Playwright UI E2E checks | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/binary runs performed)` |
+| `WisprStudio` | Commercial Voice & Dubbing Studios | AGPL-3.0-only self-hosted Piper TTS EN (0.1159 WER / 0.033 CER) & AR (0.1056 WER / 0.0262 CER), wispral-qim-v1 watermarking (56.09 dB carrier SNR), Ed25519 consent ledger (2 events, instant revocation epoch 1, export provenance verified=True), 22 locales, 11 Chromium routes (0 errors) | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/MOS runs performed)` |
+| `Klaint` | Decagon, Parloa, Lorikeet | tau2-external-erp-db-state-sha256 against ExternalBusinessSystemServer(loopback-http+external-sqlite-wal): 36/36 tau2 scenarios PASS across 6 EN/AR varieties (verified_resolution_rate=1.0, incorrect_action_rate=0.0, false_commitment_rate=0.0, cross_tenant_violation_count=0), Studio+Widget RTL UI passed (0 fabricated CSAT) | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/production CX runs performed)` |
+| `Omalla` | Vapi, Programmable Voice-Agent Platforms | Apache-2.0 self-hosted V2V WebSocket (EN 0.72 ms / AR 0.58 ms T2 barge-in halt), WebRTC ICE-lite/STUN/SRTP (2065.83 ms first frame), 127.0.0.1 SIP/SRTP loopback (34.84 ms RTT, udp-srtp-aes_cm_128_hmac_sha1_80), 12 mixed sessions (92.29 ms), 2%/5%/10% PLC sweep, TS + Py + Rust SDKs, 8 Studio views (0 errors) | `RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/paid PSTN trunk runs performed)` |
 
 ---
 
