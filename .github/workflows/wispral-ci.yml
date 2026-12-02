@@ -58,6 +58,8 @@ jobs:
         run: python -I scripts/identity_census.py --wispral-dir .
       - name: Run WB-REAL qualification artifact verifier
         run: python -I scripts/run_wb_real_benchmark.py --verify
+      - name: Run Wave 14 Arabic qualification artifact verifier
+        run: python -I scripts/qualify_arabic_intelligence_w14.py --verify
       - name: Run scripts unit tests
         run: python -I -m unittest discover -s scripts -p "test_*.py" -v
 

@@ -468,7 +468,8 @@ impl TextToSpeechEngine for SubprocessPiperTts {
 const FASTER_WHISPER_PY_RUNNER: &str = r#"import json, sys, time, wave
 import numpy as np
 from faster_whisper import WhisperModel
-wav_path, model_dir, compute_type, lang = sys.argv[1:5]
+wav_path, model_dir, compute_type, lang, opts_json = sys.argv[1:6]
+opts = json.loads(opts_json)
 with wave.open(wav_path, "rb") as wf:
     sr, ch, sw = wf.getframerate(), wf.getnchannels(), wf.getsampwidth()
     raw = wf.readframes(wf.getnframes())
@@ -483,7 +484,18 @@ if sr != 16000 and len(audio) > 0:
 language = None if lang in ("", "auto") else lang
 t0 = time.perf_counter()
 model = WhisperModel(model_dir, device="cpu", compute_type=compute_type, local_files_only=True)
-segments, info = model.transcribe(audio, language=language, beam_size=1, vad_filter=False, word_timestamps=True)
+kwargs = {
+    "language": language,
+    "beam_size": int(opts.get("beam_size", 5)),
+    "vad_filter": bool(opts.get("vad_filter", True)),
+    "condition_on_previous_text": bool(opts.get("condition_on_previous_text", False)),
+    "no_speech_threshold": float(opts.get("no_speech_threshold", 0.6)),
+    "word_timestamps": True,
+}
+prompt = opts.get("initial_prompt")
+if prompt:
+    kwargs["initial_prompt"] = str(prompt)
+segments, info = model.transcribe(audio, **kwargs)
 segs = list(segments)
 text = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
 words = []
@@ -494,42 +506,194 @@ elapsed_ms = int((time.perf_counter() - t0) * 1000)
 print(json.dumps({"text": text, "language": getattr(info, "language", lang), "words": words, "processing_ms": elapsed_ms}, ensure_ascii=True))
 "#;
 
+const PERSISTENT_FASTER_WHISPER_PY_WORKER: &str = r#"import json, sys, time, wave
+import numpy as np
+from faster_whisper import WhisperModel
+model_dir, compute_type = sys.argv[1:3]
+cpu_threads = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+kwargs_model = {"device": "cpu", "compute_type": compute_type, "local_files_only": True}
+if cpu_threads > 0:
+    kwargs_model["cpu_threads"] = cpu_threads
+t_load = time.perf_counter()
+model = WhisperModel(model_dir, **kwargs_model)
+load_ms = int((time.perf_counter() - t_load) * 1000)
+print(json.dumps({"ready": True, "load_ms": load_ms}, ensure_ascii=True), flush=True)
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        req = json.loads(line)
+        if req.get("cmd") == "quit":
+            break
+        wav_path = req["wav_path"]
+        lang = req.get("lang") or "auto"
+        language = None if lang in ("", "auto") else lang
+        with wave.open(wav_path, "rb") as wf:
+            sr, ch, sw = wf.getframerate(), wf.getnchannels(), wf.getsampwidth()
+            raw = wf.readframes(wf.getnframes())
+        if sw != 2:
+            print(json.dumps({"error": f"unsupported WAV sample width: {sw}"}), flush=True)
+            continue
+        audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if ch > 1:
+            audio = audio.reshape(-1, ch).mean(axis=1)
+        if sr != 16000 and len(audio) > 0:
+            n_out = max(1, int(round(len(audio) * 16000.0 / sr)))
+            audio = np.interp(np.linspace(0, len(audio) - 1, n_out, dtype=np.float32), np.arange(len(audio), dtype=np.float32), audio).astype(np.float32)
+        t0 = time.perf_counter()
+        kwargs = {
+            "language": language,
+            "beam_size": int(req.get("beam_size", 5)),
+            "vad_filter": bool(req.get("vad_filter", True)),
+            "condition_on_previous_text": bool(req.get("condition_on_previous_text", False)),
+            "no_speech_threshold": float(req.get("no_speech_threshold", 0.6)),
+            "word_timestamps": True,
+        }
+        prompt = req.get("initial_prompt")
+        if prompt:
+            kwargs["initial_prompt"] = str(prompt)
+        segments, info = model.transcribe(audio, **kwargs)
+        segs = list(segments)
+        text = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+        words = []
+        for s in segs:
+            for w in (getattr(s, "words", None) or []):
+                words.append({"word": w.word.strip(), "start_ms": int(w.start * 1000), "end_ms": int(w.end * 1000)})
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        print(json.dumps({"text": text, "language": getattr(info, "language", lang), "words": words, "processing_ms": elapsed_ms}, ensure_ascii=True), flush=True)
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=True), flush=True)
+"#;
+
+/// Decoding options tuned in Wave 14 to improve Arabic/multilingual recall and block silence/repetition loops.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FasterWhisperDecodeOptions {
+    pub beam_size: u8,
+    pub vad_filter: bool,
+    pub condition_on_previous_text: bool,
+    pub no_speech_threshold: f32,
+    pub initial_prompt: Option<String>,
+}
+
+impl Default for FasterWhisperDecodeOptions {
+    fn default() -> Self {
+        Self {
+            beam_size: 5,
+            vad_filter: true,
+            condition_on_previous_text: false,
+            no_speech_threshold: 0.6,
+            initial_prompt: None,
+        }
+    }
+}
+
+fn validate_faster_whisper_inputs(
+    python_path: &Path,
+    model_dir: &Path,
+    compute_type: &str,
+) -> Result<String, SpeechError> {
+    if !python_path.exists() {
+        return Err(SpeechError::BinaryMissing(
+            python_path.display().to_string(),
+        ));
+    }
+    let weights_bin = model_dir.join("model.bin");
+    if !model_dir.exists() || !weights_bin.is_file() {
+        return Err(SpeechError::BinaryMissing(
+            weights_bin.display().to_string(),
+        ));
+    }
+    if !matches!(
+        compute_type,
+        "int8" | "float16" | "float32" | "default" | "auto"
+    ) {
+        return Err(SpeechError::SubprocessFailed(
+            "unsupported compute_type".into(),
+        ));
+    }
+    sha256_file_hex(&weights_bin)
+}
+
+fn parse_fw_hypothesis(
+    json_line: &str,
+    model_dir: &Path,
+    compute_type: &str,
+    artifact_sha256: String,
+    lang_arg: &str,
+) -> Result<TranscriptHypothesis, SpeechError> {
+    let parsed: serde_json::Value = serde_json::from_str(json_line)
+        .map_err(|e| SpeechError::SubprocessFailed(format!("invalid runner JSON: {e}")))?;
+    if let Some(err) = parsed.get("error").and_then(|v| v.as_str()) {
+        return Err(SpeechError::SubprocessFailed(err.to_owned()));
+    }
+    let text = parsed["text"].as_str().unwrap_or("").trim().to_owned();
+    let detected_lang = parsed["language"].as_str().unwrap_or(lang_arg).to_owned();
+    let processing_ms = parsed["processing_ms"].as_u64().unwrap_or(0);
+    let words = parsed["words"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some(WordTimestamp {
+                word: w["word"].as_str()?.to_owned(),
+                start_ms: w["start_ms"].as_u64()?,
+                end_ms: w["end_ms"].as_u64()?,
+            })
+        })
+        .collect();
+
+    let dir_name = model_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("faster-whisper");
+
+    Ok(TranscriptHypothesis {
+        transcript: VerbatimTranscript::new(text),
+        language: detected_lang,
+        words,
+        model_id: format!("faster-whisper:{dir_name}:{compute_type}"),
+        artifact_sha256,
+        processing_ms,
+    })
+}
+
 /// Safe `Command::new` arg-array adapter for local `faster-whisper` (`ctranslate2` CPU int8) STT.
 #[derive(Debug, Clone)]
 pub struct SubprocessFasterWhisperStt {
     pub python_path: PathBuf,
     pub model_dir: PathBuf,
     pub compute_type: String,
+    pub decode: FasterWhisperDecodeOptions,
 }
 
 impl SubprocessFasterWhisperStt {
+    pub fn new(python_path: PathBuf, model_dir: PathBuf, compute_type: impl Into<String>) -> Self {
+        Self {
+            python_path,
+            model_dir,
+            compute_type: compute_type.into(),
+            decode: FasterWhisperDecodeOptions::default(),
+        }
+    }
+
     pub fn transcribe_wav_file(
         &self,
         wav_path: &Path,
         language_hint: Option<&str>,
     ) -> Result<TranscriptHypothesis, SpeechError> {
-        if !self.python_path.exists() {
-            return Err(SpeechError::BinaryMissing(
-                self.python_path.display().to_string(),
-            ));
-        }
-        let weights_bin = self.model_dir.join("model.bin");
-        if !self.model_dir.exists() || !weights_bin.is_file() {
-            return Err(SpeechError::BinaryMissing(
-                weights_bin.display().to_string(),
-            ));
-        }
-        if !matches!(
-            self.compute_type.as_str(),
-            "int8" | "float16" | "float32" | "default" | "auto"
-        ) {
-            return Err(SpeechError::SubprocessFailed(
-                "unsupported compute_type".into(),
-            ));
-        }
+        let artifact_sha256 =
+            validate_faster_whisper_inputs(&self.python_path, &self.model_dir, &self.compute_type)?;
         validate_cli_lang_arg(language_hint)?;
-        let artifact_sha256 = sha256_file_hex(&weights_bin)?;
         let lang_arg = language_hint.unwrap_or("auto");
+        let opts_json = serde_json::json!({
+            "beam_size": self.decode.beam_size.clamp(1, 10),
+            "vad_filter": self.decode.vad_filter,
+            "condition_on_previous_text": self.decode.condition_on_previous_text,
+            "no_speech_threshold": self.decode.no_speech_threshold,
+            "initial_prompt": self.decode.initial_prompt,
+        })
+        .to_string();
 
         let out = Command::new(&self.python_path)
             .arg("-c")
@@ -538,6 +702,7 @@ impl SubprocessFasterWhisperStt {
             .arg(&self.model_dir)
             .arg(&self.compute_type)
             .arg(lang_arg)
+            .arg(&opts_json)
             .env("PYTHONUTF8", "1")
             .env("PYTHONSAFEPATH", "1")
             .current_dir(std::env::temp_dir())
@@ -557,38 +722,180 @@ impl SubprocessFasterWhisperStt {
             .ok_or_else(|| {
                 SpeechError::SubprocessFailed("faster-whisper runner emitted no JSON".into())
             })?;
-        let parsed: serde_json::Value = serde_json::from_str(last_line)
-            .map_err(|e| SpeechError::SubprocessFailed(format!("invalid runner JSON: {e}")))?;
-        let text = parsed["text"].as_str().unwrap_or("").trim().to_owned();
-        let detected_lang = parsed["language"].as_str().unwrap_or(lang_arg).to_owned();
-        let processing_ms = parsed["processing_ms"].as_u64().unwrap_or(0);
-        let words = parsed["words"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|w| {
-                Some(WordTimestamp {
-                    word: w["word"].as_str()?.to_owned(),
-                    start_ms: w["start_ms"].as_u64()?,
-                    end_ms: w["end_ms"].as_u64()?,
-                })
-            })
-            .collect();
-
-        let dir_name = self
-            .model_dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("faster-whisper");
-
-        Ok(TranscriptHypothesis {
-            transcript: VerbatimTranscript::new(text),
-            language: detected_lang,
-            words,
-            model_id: format!("faster-whisper:{dir_name}:{}", self.compute_type),
+        parse_fw_hypothesis(
+            last_line,
+            &self.model_dir,
+            &self.compute_type,
             artifact_sha256,
-            processing_ms,
+            lang_arg,
+        )
+    }
+}
+
+/// Persistent warm local `faster-whisper` worker eliminating cold model reload latency across turns.
+pub struct PersistentFasterWhisperWorker {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    model_dir: PathBuf,
+    compute_type: String,
+    artifact_sha256: String,
+    exited: bool,
+    pub load_ms: u64,
+    pub decode: FasterWhisperDecodeOptions,
+}
+
+fn reap_spawn_failure(mut child: std::process::Child, err: SpeechError) -> SpeechError {
+    let _ = child.kill();
+    let _ = child.wait();
+    err
+}
+
+impl PersistentFasterWhisperWorker {
+    pub fn spawn(
+        python_path: &Path,
+        model_dir: &Path,
+        compute_type: &str,
+        cpu_threads: usize,
+        decode: FasterWhisperDecodeOptions,
+    ) -> Result<Self, SpeechError> {
+        use std::io::BufRead as _;
+
+        let artifact_sha256 = validate_faster_whisper_inputs(python_path, model_dir, compute_type)?;
+        let mut child = Command::new(python_path)
+            .arg("-u")
+            .arg("-c")
+            .arg(PERSISTENT_FASTER_WHISPER_PY_WORKER)
+            .arg(model_dir)
+            .arg(compute_type)
+            .arg(cpu_threads.to_string())
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONSAFEPATH", "1")
+            .current_dir(std::env::temp_dir())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+
+        let Some(stdin) = child.stdin.take() else {
+            return Err(reap_spawn_failure(
+                child,
+                SpeechError::SubprocessFailed("missing worker stdin".into()),
+            ));
+        };
+        let Some(raw_stdout) = child.stdout.take() else {
+            return Err(reap_spawn_failure(
+                child,
+                SpeechError::SubprocessFailed("missing worker stdout".into()),
+            ));
+        };
+        let mut stdout = BufReader::new(raw_stdout);
+        let mut ready_line = String::new();
+        if let Err(e) = stdout.read_line(&mut ready_line) {
+            return Err(reap_spawn_failure(child, SpeechError::Io(e.to_string())));
+        }
+        let ready: serde_json::Value = match serde_json::from_str(ready_line.trim()) {
+            Ok(v) => v,
+            Err(e) => {
+                return Err(reap_spawn_failure(
+                    child,
+                    SpeechError::SubprocessFailed(format!(
+                        "worker failed readiness handshake: {e}"
+                    )),
+                ));
+            }
+        };
+        if ready.get("ready").and_then(|v| v.as_bool()) != Some(true) {
+            return Err(reap_spawn_failure(
+                child,
+                SpeechError::SubprocessFailed("worker did not emit ready=true".into()),
+            ));
+        }
+
+        Ok(Self {
+            child,
+            stdin,
+            stdout,
+            model_dir: model_dir.to_path_buf(),
+            compute_type: compute_type.to_owned(),
+            artifact_sha256,
+            exited: false,
+            load_ms: ready["load_ms"].as_u64().unwrap_or(0),
+            decode,
         })
+    }
+
+    pub fn transcribe_wav_file(
+        &mut self,
+        wav_path: &Path,
+        language_hint: Option<&str>,
+        decode_override: Option<&FasterWhisperDecodeOptions>,
+    ) -> Result<TranscriptHypothesis, SpeechError> {
+        use std::io::BufRead as _;
+
+        validate_cli_lang_arg(language_hint)?;
+        let lang_arg = language_hint.unwrap_or("auto");
+        let opts = decode_override.unwrap_or(&self.decode);
+        let payload = serde_json::json!({
+            "wav_path": wav_path.display().to_string(),
+            "lang": lang_arg,
+            "beam_size": opts.beam_size.clamp(1, 10),
+            "vad_filter": opts.vad_filter,
+            "condition_on_previous_text": opts.condition_on_previous_text,
+            "no_speech_threshold": opts.no_speech_threshold,
+            "initial_prompt": opts.initial_prompt,
+        });
+        writeln!(self.stdin, "{payload}").map_err(|e| SpeechError::Io(e.to_string()))?;
+        self.stdin
+            .flush()
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+
+        let mut resp_line = String::new();
+        let n = self
+            .stdout
+            .read_line(&mut resp_line)
+            .map_err(|e| SpeechError::Io(e.to_string()))?;
+        if n == 0 {
+            return Err(SpeechError::SubprocessFailed(
+                "persistent faster-whisper worker closed stdout unexpectedly".into(),
+            ));
+        }
+        parse_fw_hypothesis(
+            resp_line.trim(),
+            &self.model_dir,
+            &self.compute_type,
+            self.artifact_sha256.clone(),
+            lang_arg,
+        )
+    }
+
+    fn terminate_worker(&mut self) {
+        if self.exited {
+            return;
+        }
+        self.exited = true;
+        let _ = writeln!(self.stdin, "{{\"cmd\":\"quit\"}}");
+        let _ = self.stdin.flush();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        while std::time::Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    pub fn shutdown(mut self) {
+        self.terminate_worker();
+    }
+}
+
+impl Drop for PersistentFasterWhisperWorker {
+    fn drop(&mut self) {
+        self.terminate_worker();
     }
 }
 
@@ -922,14 +1229,27 @@ mod tests {
             Err(SpeechError::BinaryMissing(_))
         ));
 
-        let fw = SubprocessFasterWhisperStt {
-            python_path: PathBuf::from("nonexistent-python-xyz"),
-            model_dir: PathBuf::from("nonexistent-fw-dir"),
-            compute_type: "int8".into(),
-        };
+        let fw = SubprocessFasterWhisperStt::new(
+            PathBuf::from("nonexistent-python-xyz"),
+            PathBuf::from("nonexistent-fw-dir"),
+            "int8",
+        );
+        assert_eq!(fw.decode.beam_size, 5);
+        assert!(fw.decode.vad_filter);
+        assert!(!fw.decode.condition_on_previous_text);
         assert!(matches!(
             fw.transcribe(&art.samples, 16000, Some("--bad-flag")),
             Err(SpeechError::BinaryMissing(_)) | Err(SpeechError::SubprocessFailed(_))
+        ));
+        assert!(matches!(
+            PersistentFasterWhisperWorker::spawn(
+                Path::new("nonexistent-python-xyz"),
+                Path::new("nonexistent-fw-dir"),
+                "int8",
+                4,
+                FasterWhisperDecodeOptions::default(),
+            ),
+            Err(SpeechError::BinaryMissing(_))
         ));
 
         let digest_dir = TempDirGuard::create("wispral-sha-test").unwrap();

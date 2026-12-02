@@ -286,6 +286,67 @@ impl MemoryLeaseManager {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionBackend {
+    Cpu,
+    CpuInt8,
+    Vulkan,
+    Cuda,
+    Metal,
+}
+
+impl ExecutionBackend {
+    pub fn is_gpu(self) -> bool {
+        matches!(self, Self::Vulkan | Self::Cuda | Self::Metal)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::CpuInt8 => "cpu_int8",
+            Self::Vulkan => "vulkan",
+            Self::Cuda => "cuda",
+            Self::Metal => "metal",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum QualityProfile {
+    LowResource,
+    #[default]
+    Balanced,
+    HighAccuracy,
+    UltraLowLatency,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechTask {
+    #[default]
+    Dictation,
+    RealtimeConversation,
+    ProductionBatch,
+    TechnicalCodeSwitch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HardwareCapabilities {
+    pub tier: HardwareTier,
+    pub available_ram_mb: u64,
+    pub available_vram_mb: u64,
+    pub supported_backends: Vec<ExecutionBackend>,
+    pub cpu_cores: u16,
+}
+
+impl HardwareCapabilities {
+    pub fn has_gpu_backend(&self) -> bool {
+        self.supported_backends.iter().any(|b| b.is_gpu())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RouteRequest<'a> {
     pub modality: &'a str,
@@ -295,6 +356,35 @@ pub struct RouteRequest<'a> {
     pub sample_text: Option<&'a str>,
     pub allow_cloud_byok: bool,
     pub available_ram_mb: u64,
+    pub available_vram_mb: u64,
+    pub supported_backends: &'a [ExecutionBackend],
+    pub quality_profile: QualityProfile,
+    pub task: SpeechTask,
+    pub max_latency_ms: Option<u64>,
+}
+
+impl<'a> RouteRequest<'a> {
+    pub fn with_defaults(
+        modality: &'a str,
+        mode: AdaptiveMode,
+        tier: HardwareTier,
+        available_ram_mb: u64,
+    ) -> Self {
+        Self {
+            modality,
+            mode,
+            tier,
+            language_hint: None,
+            sample_text: None,
+            allow_cloud_byok: false,
+            available_ram_mb,
+            available_vram_mb: 0,
+            supported_backends: &[ExecutionBackend::CpuInt8, ExecutionBackend::Cpu],
+            quality_profile: QualityProfile::Balanced,
+            task: SpeechTask::Dictation,
+            max_latency_ms: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,10 +392,92 @@ pub struct RouteDecision {
     pub model_id: String,
     pub revision: String,
     pub offline: bool,
+    pub selected_backend: ExecutionBackend,
+    pub fallback_chain: Vec<String>,
     pub reason: String,
 }
 
-/// Deterministic model selector across registered manifests.
+fn select_execution_backend(m: &ModelManifest, req: &RouteRequest<'_>) -> Option<ExecutionBackend> {
+    let available = if req.supported_backends.is_empty() {
+        &[ExecutionBackend::Cpu][..]
+    } else {
+        req.supported_backends
+    };
+
+    let accel = m.requirements.accelerator.as_str();
+    if accel == "apple_silicon_only" {
+        return available
+            .iter()
+            .copied()
+            .find(|&b| b == ExecutionBackend::Metal);
+    }
+
+    let prefer_gpu = matches!(
+        req.quality_profile,
+        QualityProfile::HighAccuracy | QualityProfile::UltraLowLatency
+    ) || matches!(
+        req.task,
+        SpeechTask::RealtimeConversation | SpeechTask::TechnicalCodeSwitch
+    ) || matches!(req.mode, AdaptiveMode::Realtime | AdaptiveMode::Arabic)
+        || req.max_latency_ms.is_some_and(|ms| ms <= 1000);
+
+    let supported_gpu_backends: &[ExecutionBackend] = match m.runtime.as_str() {
+        "ggml" => &[
+            ExecutionBackend::Cuda,
+            ExecutionBackend::Vulkan,
+            ExecutionBackend::Metal,
+        ],
+        "onnx" => &[ExecutionBackend::Cuda, ExecutionBackend::Vulkan],
+        "pytorch" => &[ExecutionBackend::Cuda, ExecutionBackend::Metal],
+        "ctranslate2" => &[ExecutionBackend::Cuda],
+        "mlx" => &[ExecutionBackend::Metal],
+        _ => &[],
+    };
+
+    let gpu_candidate = if req.available_vram_mb >= 512 {
+        supported_gpu_backends
+            .iter()
+            .copied()
+            .find(|b| available.contains(b))
+    } else {
+        None
+    };
+
+    if accel == "gpu_required" {
+        return gpu_candidate;
+    }
+
+    if prefer_gpu && accel == "optional_gpu" {
+        if let Some(gpu) = gpu_candidate {
+            return Some(gpu);
+        }
+    }
+
+    if matches!(m.runtime.as_str(), "ctranslate2" | "ggml" | "onnx")
+        && available.contains(&ExecutionBackend::CpuInt8)
+    {
+        return Some(ExecutionBackend::CpuInt8);
+    }
+    if available.contains(&ExecutionBackend::Cpu) {
+        return Some(ExecutionBackend::Cpu);
+    }
+    available.iter().copied().find(|b| !b.is_gpu())
+}
+
+fn dialect_tag_matches(variety: Option<&str>, dialect: ArabicDialectHint) -> bool {
+    let Some(v) = variety.map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    match dialect {
+        ArabicDialectHint::SaudiGulf => v.contains("sa") || v.contains("gulf"),
+        ArabicDialectHint::Egyptian => v.contains("eg"),
+        ArabicDialectHint::Levantine => v.contains("lev"),
+        ArabicDialectHint::MsaOrGeneral => v.contains("msa") || v.contains("classical"),
+        ArabicDialectHint::EnglishOrOther => false,
+    }
+}
+
+/// Deterministic model & backend selector across registered manifests.
 pub fn select_model(
     manifests: &[ModelManifest],
     req: &RouteRequest<'_>,
@@ -313,15 +485,17 @@ pub fn select_model(
     let offline_only = !req.allow_cloud_byok
         || matches!(req.mode, AdaptiveMode::Offline | AdaptiveMode::LowResource);
 
+    let detected_dialect = req
+        .sample_text
+        .map(detect_dialect_hint)
+        .unwrap_or(ArabicDialectHint::EnglishOrOther);
     let inferred_arabic = req
         .language_hint
         .is_some_and(|l| l == "ar" || l.starts_with("ar-"))
-        || req
-            .sample_text
-            .is_some_and(|t| detect_dialect_hint(t) != ArabicDialectHint::EnglishOrOther)
+        || detected_dialect != ArabicDialectHint::EnglishOrOther
         || req.mode == AdaptiveMode::Arabic;
 
-    let mut scored: Vec<(i64, &ModelManifest)> = Vec::new();
+    let mut scored: Vec<(i64, ExecutionBackend, &ModelManifest)> = Vec::new();
     for m in manifests {
         if m.admission_state != "admitted" || m.modality != req.modality {
             continue;
@@ -329,26 +503,84 @@ pub fn select_model(
         if offline_only && (!m.offline_capable || m.requirements.network_required) {
             continue;
         }
-        if m.requirements.accelerator == "gpu_required" && !req.tier.has_gpu() {
-            continue;
-        }
         let needed_ram = m.requirements.min_ram_mb.unwrap_or(256);
         if needed_ram > req.available_ram_mb {
             continue;
         }
+        let Some(backend) = select_execution_backend(m, req) else {
+            continue;
+        };
 
-        let supports_ar = m
+        let ar_langs: Vec<_> = m
             .languages
             .iter()
-            .any(|l| (l.code == "ar" || l.code.starts_with("ar-")) && l.support != "unsupported");
-        if inferred_arabic && !supports_ar {
+            .filter(|l| (l.code == "ar" || l.code.starts_with("ar-")) && l.support != "unsupported")
+            .collect();
+        if inferred_arabic && ar_langs.is_empty() {
             continue;
         }
+        let supports_en = m
+            .languages
+            .iter()
+            .any(|l| (l.code == "en" || l.code.starts_with("en-")) && l.support != "unsupported");
 
         let mut score = 0i64;
         if m.offline_capable {
             score += 50; // Local-first preference
         }
+        if backend.is_gpu() {
+            score += 65;
+        } else if backend == ExecutionBackend::CpuInt8 {
+            score += 20;
+        }
+
+        if inferred_arabic {
+            if ar_langs.iter().any(|l| l.support == "measured") {
+                score += 140;
+            } else {
+                score += 60;
+            }
+            if ar_langs
+                .iter()
+                .any(|l| dialect_tag_matches(l.variety.as_deref(), detected_dialect))
+            {
+                score += 40;
+            }
+        }
+        if req.task == SpeechTask::TechnicalCodeSwitch && !ar_langs.is_empty() && supports_en {
+            score += 45;
+        }
+
+        let low_latency_pressure = matches!(
+            req.mode,
+            AdaptiveMode::Fast | AdaptiveMode::LowResource | AdaptiveMode::Realtime
+        ) || matches!(
+            req.quality_profile,
+            QualityProfile::LowResource | QualityProfile::UltraLowLatency
+        ) || req.max_latency_ms.is_some_and(|ms| ms <= 1000);
+
+        match req.quality_profile {
+            QualityProfile::LowResource => {
+                score += (4096i64 - needed_ram as i64) / 16;
+            }
+            QualityProfile::UltraLowLatency => {
+                if backend.is_gpu() {
+                    score += 80;
+                }
+                score += (4096i64 - needed_ram as i64) / 24;
+            }
+            QualityProfile::Balanced => {
+                if !low_latency_pressure {
+                    score += (needed_ram as i64).min(2048) / 32;
+                } else {
+                    score += (4096i64 - needed_ram as i64) / 64;
+                }
+            }
+            QualityProfile::HighAccuracy => {
+                score += (needed_ram as i64).min(4096) / 16;
+            }
+        }
+
         match req.mode {
             AdaptiveMode::Fast | AdaptiveMode::LowResource => {
                 score += (4096i64 - needed_ram as i64) / 32;
@@ -363,10 +595,10 @@ pub fn select_model(
                 score += (4096i64 - needed_ram as i64) / 64;
             }
             AdaptiveMode::Precision | AdaptiveMode::Meeting | AdaptiveMode::Technical => {
-                score += (needed_ram as i64) / 32;
+                score += (needed_ram as i64).min(4096) / 32;
             }
             AdaptiveMode::Arabic | AdaptiveMode::Multilingual => {
-                if supports_ar {
+                if !ar_langs.is_empty() {
                     score += 100;
                 }
             }
@@ -374,11 +606,12 @@ pub fn select_model(
                 score += 100;
             }
         }
-        scored.push((score, m));
+
+        scored.push((score, backend, m));
     }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.model_id.cmp(&b.1.model_id)));
-    let Some((_, chosen)) = scored.first() else {
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.model_id.cmp(&b.2.model_id)));
+    let Some((_, selected_backend, chosen)) = scored.first() else {
         return Err(AdaptiveError::NoSuitableModel {
             mode: req.mode,
             modality: req.modality.to_owned(),
@@ -386,15 +619,120 @@ pub fn select_model(
         });
     };
 
+    let fallback_chain: Vec<String> = scored
+        .iter()
+        .skip(1)
+        .map(|(_, _, m)| m.model_id.clone())
+        .collect();
+
     Ok(RouteDecision {
         model_id: chosen.model_id.clone(),
         revision: chosen.revision.clone(),
         offline: chosen.offline_capable,
+        selected_backend: *selected_backend,
+        fallback_chain,
         reason: format!(
-            "selected `{}` (mode={:?}, arabic={}, offline={})",
-            chosen.model_id, req.mode, inferred_arabic, chosen.offline_capable
+            "selected `{}` (backend={}, mode={:?}, profile={:?}, arabic={}, offline={})",
+            chosen.model_id,
+            selected_backend.as_str(),
+            req.mode,
+            req.quality_profile,
+            inferred_arabic,
+            chosen.offline_capable
         ),
     })
+}
+
+/// Deterministic LRU resident-model cache tracker that respects active RAM budgets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedModelEntry {
+    pub model_id: String,
+    pub ram_mb: u64,
+    pub last_used_ms: u64,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelCacheEvictor {
+    max_ram_mb: u64,
+    entries: Vec<CachedModelEntry>,
+}
+
+impl ModelCacheEvictor {
+    pub fn new(max_ram_mb: u64) -> Self {
+        Self {
+            max_ram_mb,
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn used_ram_mb(&self) -> u64 {
+        self.entries
+            .iter()
+            .fold(0u64, |acc, e| acc.saturating_add(e.ram_mb))
+    }
+
+    pub fn resident_model_ids(&self) -> Vec<String> {
+        self.entries.iter().map(|e| e.model_id.clone()).collect()
+    }
+
+    pub fn set_pinned(&mut self, model_id: &str, pinned: bool) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.model_id == model_id) {
+            entry.pinned = pinned;
+        }
+    }
+
+    /// Admits or refreshes a model, returning IDs of LRU unpinned models evicted to stay within `max_ram_mb`.
+    pub fn admit_or_touch(
+        &mut self,
+        model_id: &str,
+        ram_mb: u64,
+        now_ms: u64,
+        pinned: bool,
+    ) -> Result<Vec<String>, AdaptiveError> {
+        if let Some(existing) = self.entries.iter_mut().find(|e| e.model_id == model_id) {
+            existing.last_used_ms = now_ms;
+            existing.pinned = pinned;
+            return Ok(Vec::new());
+        }
+        let pinned_mb = self
+            .entries
+            .iter()
+            .filter(|e| e.pinned)
+            .fold(0u64, |acc, e| acc.saturating_add(e.ram_mb));
+        if pinned_mb.saturating_add(ram_mb) > self.max_ram_mb {
+            return Err(AdaptiveError::InsufficientMemory {
+                requested_mb: ram_mb,
+                available_mb: self.max_ram_mb.saturating_sub(pinned_mb),
+            });
+        }
+        let mut evicted = Vec::new();
+        while self.used_ram_mb().saturating_add(ram_mb) > self.max_ram_mb {
+            let candidate_idx = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| !e.pinned)
+                .min_by_key(|(_, e)| e.last_used_ms)
+                .map(|(idx, _)| idx);
+            let Some(idx) = candidate_idx else {
+                let avail = self.max_ram_mb.saturating_sub(self.used_ram_mb());
+                return Err(AdaptiveError::InsufficientMemory {
+                    requested_mb: ram_mb,
+                    available_mb: avail,
+                });
+            };
+            let removed = self.entries.remove(idx);
+            evicted.push(removed.model_id);
+        }
+        self.entries.push(CachedModelEntry {
+            model_id: model_id.to_owned(),
+            ram_mb,
+            last_used_ms: now_ms,
+            pinned,
+        });
+        Ok(evicted)
+    }
 }
 
 #[cfg(test)]
@@ -515,15 +853,13 @@ mod tests {
             sample_manifest("local-large-ar", true, 2048, true, "chunked"),
             sample_manifest("cloud-byok-ar", false, 32, true, "full_duplex"),
         ];
-        let req = RouteRequest {
-            modality: "stt",
-            mode: AdaptiveMode::Arabic,
-            tier: HardwareTier::T0LowResourceCpu,
-            language_hint: Some("ar-SA"),
-            sample_text: None,
-            allow_cloud_byok: false,
-            available_ram_mb: 1024,
-        };
+        let mut req = RouteRequest::with_defaults(
+            "stt",
+            AdaptiveMode::Arabic,
+            HardwareTier::T0LowResourceCpu,
+            1024,
+        );
+        req.language_hint = Some("ar-SA");
         assert!(matches!(
             select_model(&models, &req),
             Err(AdaptiveError::NoSuitableModel {
@@ -544,6 +880,7 @@ mod tests {
         let chosen = select_model(&with_compact, &req).unwrap();
         assert_eq!(chosen.model_id, "local-compact-ar");
         assert!(chosen.offline);
+        assert_eq!(chosen.selected_backend, ExecutionBackend::CpuInt8);
 
         // Revision traversal must be rejected
         let cas = ModelCasStore::open(&dir).unwrap();
@@ -554,5 +891,147 @@ mod tests {
             Err(AdaptiveError::InvalidManifest(_))
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn measured_arabic_manifest(
+        id: &str,
+        runtime: &str,
+        accel: &str,
+        ram_mb: u64,
+        variety: &str,
+    ) -> ModelManifest {
+        serde_json::from_value(json!({
+            "model_id": id,
+            "revision": "v1",
+            "source_url": "https://example.invalid/m",
+            "source_revision": "r1",
+            "modality": "stt",
+            "artifact": {
+                "files": [{"path": "m.bin", "sha256": "c".repeat(64), "size_bytes": 1024}],
+                "bundle_sha256": "e".repeat(64)
+            },
+            "languages": [
+                {"code": "en", "support": "measured", "evidence": "FLEURS en_us"},
+                {"code": "ar", "variety": variety, "support": "measured", "evidence": "FLEURS+ClArTTS"}
+            ],
+            "runtime": runtime,
+            "serialization": "gguf",
+            "trust_remote_code": false,
+            "offline_capable": true,
+            "network_hosts": [],
+            "acquisition": "pre_staged",
+            "code_license": "MIT",
+            "weight_license": "MIT",
+            "commercial_use": "allowed",
+            "requires_consent": false,
+            "effect_classes": ["text_hypothesis"],
+            "authority_ceiling": "evidence_only",
+            "requirements": {"process_isolation": "subprocess", "network_required": false, "accelerator": accel, "min_ram_mb": ram_mb},
+            "admission_state": "admitted",
+            "streaming_mode": "chunked"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn arabic_quality_and_gpu_routing_prefers_accelerated_or_cpu_int8_fallback() {
+        let tiny = measured_arabic_manifest("fw-tiny", "ctranslate2", "none", 300, "ar-MSA");
+        let turbo_vulkan = measured_arabic_manifest(
+            "whisper-large-v3-turbo-q5",
+            "ggml",
+            "optional_gpu",
+            1200,
+            "ar-SA",
+        );
+        let cuda_only =
+            measured_arabic_manifest("cuda-only-ar", "pytorch", "gpu_required", 2048, "ar-SA");
+        let models = vec![tiny, turbo_vulkan, cuda_only];
+
+        // 1. HighAccuracy Arabic on Windows iGPU Vulkan -> selects turbo on Vulkan with tiny fallback
+        let gpu_backends = [
+            ExecutionBackend::Vulkan,
+            ExecutionBackend::CpuInt8,
+            ExecutionBackend::Cpu,
+        ];
+        let mut req = RouteRequest::with_defaults(
+            "stt",
+            AdaptiveMode::Arabic,
+            HardwareTier::T2UnifiedAccelerator,
+            4096,
+        );
+        req.available_vram_mb = 4096;
+        req.supported_backends = &gpu_backends;
+        req.quality_profile = QualityProfile::HighAccuracy;
+        req.task = SpeechTask::TechnicalCodeSwitch;
+        req.sample_text = Some("أبشر طال عمرك شيك على الكود");
+
+        let gpu_decision = select_model(&models, &req).unwrap();
+        assert_eq!(gpu_decision.model_id, "whisper-large-v3-turbo-q5");
+        assert_eq!(gpu_decision.selected_backend, ExecutionBackend::Vulkan);
+        assert!(gpu_decision.fallback_chain.contains(&"fw-tiny".to_owned()));
+        assert!(!gpu_decision
+            .fallback_chain
+            .contains(&"cuda-only-ar".to_owned()));
+
+        // 2. LowResource 8 GB CPU-only T0 -> excludes cuda_only and 1200 MB turbo when only 800 MB RAM free
+        req.tier = HardwareTier::T0LowResourceCpu;
+        req.available_ram_mb = 800;
+        req.available_vram_mb = 0;
+        req.supported_backends = &[ExecutionBackend::CpuInt8, ExecutionBackend::Cpu];
+        req.quality_profile = QualityProfile::LowResource;
+        let cpu_decision = select_model(&models, &req).unwrap();
+        assert_eq!(cpu_decision.model_id, "fw-tiny");
+        assert_eq!(cpu_decision.selected_backend, ExecutionBackend::CpuInt8);
+    }
+
+    #[test]
+    fn model_cache_evictor_evicts_lru_unpinned_and_protects_pinned_leases() {
+        let mut cache = ModelCacheEvictor::new(2048);
+        assert!(cache
+            .admit_or_touch("piper-ar", 400, 10, true)
+            .unwrap()
+            .is_empty());
+        assert!(cache
+            .admit_or_touch("fw-small", 900, 20, false)
+            .unwrap()
+            .is_empty());
+        assert!(cache
+            .admit_or_touch("fw-tiny", 300, 30, false)
+            .unwrap()
+            .is_empty());
+        assert_eq!(cache.used_ram_mb(), 1600);
+
+        // Touch fw-small so fw-tiny becomes LRU
+        cache.admit_or_touch("fw-small", 900, 40, false).unwrap();
+
+        // Admit 1200 MB turbo -> evicts fw-tiny (300 MB) and fw-small (900 MB), keeps pinned piper-ar (400 MB)
+        let evicted = cache.admit_or_touch("fw-turbo", 1200, 50, false).unwrap();
+        assert_eq!(evicted, vec!["fw-tiny".to_owned(), "fw-small".to_owned()]);
+        assert_eq!(cache.used_ram_mb(), 1600);
+        assert_eq!(
+            cache.resident_model_ids(),
+            vec!["piper-ar".to_owned(), "fw-turbo".to_owned()]
+        );
+
+        // Pin fw-turbo too -> 1600 MB pinned; unpinned candidate must NOT be evicted if pinned + req > cap
+        cache.set_pinned("fw-turbo", true);
+        cache
+            .admit_or_touch("unpinned-small", 200, 55, false)
+            .unwrap();
+        assert!(matches!(
+            cache.admit_or_touch("extra-model", 600, 60, false),
+            Err(AdaptiveError::InsufficientMemory {
+                requested_mb: 600,
+                available_mb: 448,
+            })
+        ));
+        assert_eq!(
+            cache.resident_model_ids(),
+            vec![
+                "piper-ar".to_owned(),
+                "fw-turbo".to_owned(),
+                "unpinned-small".to_owned()
+            ]
+        );
     }
 }

@@ -10,11 +10,15 @@ use std::time::Instant;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use wispral_adaptive::{AdaptiveMode, HardwareTier, MemoryLease, MemoryLeaseManager};
+use wispral_adaptive::{
+    select_model, AdaptiveMode, ExecutionBackend, HardwareTier, MemoryLease, MemoryLeaseManager,
+    ModelCacheEvictor, QualityProfile, RouteRequest, SpeechTask,
+};
 use wispral_arabic::{
-    detect_dialect_hint, extract_protected_entities, normalize_arabic_digits,
-    tokenize_proclitic_aware, ArabicDialectHint, DiacritizedTtsInput, PronunciationOverride,
-    VerbatimTranscript, FSI, PDI,
+    build_arabic_initial_prompt, compute_dual_wer_cer, detect_dialect_hint,
+    extract_protected_entities, normalize_arabic_digits, postprocess_transcript,
+    tokenize_proclitic_aware, ArabicDialectHint, ArabicPostProcessConfig, DiacritizedTtsInput,
+    PronunciationOverride, VerbatimTranscript, FSI, PDI,
 };
 use wispral_audio::{
     analyze_audio_quality, apply_additive_noise_snr, decode_wav_pcm16_bounded,
@@ -319,6 +323,117 @@ pub fn run_core_benchmarks() -> BenchmarkReport {
         });
     }
 
+    // 6. WB-AR-INTELLIGENCE: Dual Raw/Norm WER, Glossary Restoration, Loop Guard & Adaptive Routing
+    {
+        let cases_total = 5;
+        let models: Vec<wispral_contracts::ModelManifest> = serde_json::from_value(serde_json::json!([
+            {
+                "model_id": "faster-whisper-tiny",
+                "revision": "v1",
+                "source_url": "https://example.invalid/tiny",
+                "source_revision": "r1",
+                "modality": "stt",
+                "artifact": {"files": [{"path": "m.bin", "sha256": "a".repeat(64), "size_bytes": 100}], "bundle_sha256": "b".repeat(64)},
+                "languages": [{"code": "en", "support": "measured", "evidence": "FLEURS"}, {"code": "ar", "variety": "MSA", "support": "measured", "evidence": "FLEURS"}],
+                "runtime": "ctranslate2",
+                "serialization": "gguf",
+                "trust_remote_code": false,
+                "offline_capable": true,
+                "network_hosts": [],
+                "acquisition": "pre_staged",
+                "code_license": "MIT",
+                "weight_license": "MIT",
+                "commercial_use": "allowed",
+                "requires_consent": false,
+                "effect_classes": ["text_hypothesis"],
+                "authority_ceiling": "evidence_only",
+                "requirements": {"process_isolation": "subprocess", "network_required": false, "accelerator": "none", "min_ram_mb": 256},
+                "admission_state": "admitted",
+                "streaming_mode": "chunked"
+            },
+            {
+                "model_id": "whisper-large-v3-turbo",
+                "revision": "v1",
+                "source_url": "https://example.invalid/turbo",
+                "source_revision": "r1",
+                "modality": "stt",
+                "artifact": {"files": [{"path": "m.bin", "sha256": "c".repeat(64), "size_bytes": 200}], "bundle_sha256": "d".repeat(64)},
+                "languages": [{"code": "en", "support": "measured", "evidence": "FLEURS"}, {"code": "ar", "variety": "ar-SA", "support": "measured", "evidence": "FLEURS"}],
+                "runtime": "ggml",
+                "serialization": "gguf",
+                "trust_remote_code": false,
+                "offline_capable": true,
+                "network_hosts": [],
+                "acquisition": "pre_staged",
+                "code_license": "MIT",
+                "weight_license": "MIT",
+                "commercial_use": "allowed",
+                "requires_consent": false,
+                "effect_classes": ["text_hypothesis"],
+                "authority_ceiling": "evidence_only",
+                "requirements": {"process_isolation": "subprocess", "network_required": false, "accelerator": "optional_gpu", "min_ram_mb": 1024},
+                "admission_state": "admitted",
+                "streaming_mode": "chunked"
+            }
+        ])).unwrap();
+
+        let (ok, cold_us, p50, p95) = measure_cold_and_warm(15, || {
+            let dual = compute_dual_wer_cer("الإدارة العربية", "الاداره العربيه");
+            let post = postprocess_transcript(
+                "ابدأ بويسبرال ، نعم نعم نعم",
+                &ArabicPostProcessConfig {
+                    glossary_terms: vec!["ويسبرال".into()],
+                    ..Default::default()
+                },
+            );
+            let prompt = build_arabic_initial_prompt(
+                ArabicDialectHint::SaudiGulf,
+                &["Wispral".into()],
+                None,
+            );
+
+            let gpu_backends = [ExecutionBackend::Vulkan, ExecutionBackend::CpuInt8];
+            let mut req = RouteRequest::with_defaults(
+                "stt",
+                AdaptiveMode::Arabic,
+                HardwareTier::T2UnifiedAccelerator,
+                4096,
+            );
+            req.available_vram_mb = 4096;
+            req.supported_backends = &gpu_backends;
+            req.quality_profile = QualityProfile::HighAccuracy;
+            req.task = SpeechTask::TechnicalCodeSwitch;
+            req.sample_text = Some("أبشر طال عمرك");
+            let dec = select_model(&models, &req);
+
+            let mut evictor = ModelCacheEvictor::new(1024);
+            let _ = evictor.admit_or_touch("faster-whisper-tiny", 300, 1, false);
+            let evicted = evictor
+                .admit_or_touch("whisper-large-v3-turbo", 900, 2, false)
+                .unwrap_or_default();
+
+            dual.raw_wer > 0.5
+                && dual.normalized_wer == 0.0
+                && post.repetition_tokens_removed == 2
+                && prompt.contains("Wispral")
+                && dec.is_ok_and(|d| {
+                    d.model_id == "whisper-large-v3-turbo"
+                        && d.selected_backend == ExecutionBackend::Vulkan
+                })
+                && evicted == vec!["faster-whisper-tiny".to_owned()]
+        });
+        suites.push(SuiteResult {
+            suite_id: "WB-AR-INTELLIGENCE".into(),
+            scope_tag: "MEASURED_LOCAL_HARNESS".into(),
+            cases_total,
+            cases_passed: if ok { cases_total } else { 0 },
+            cold_us,
+            warm_p50_us: p50,
+            warm_p95_us: p95,
+            notes: "Dual raw/normalized WER, repetition collapse, proclitic glossary restoration, Arabic prompt builder, Vulkan/CPU-INT8 adaptive routing, and LRU cache eviction.".into(),
+        });
+    }
+
     let all_pass = suites.iter().all(|s| s.cases_passed == s.cases_total);
     BenchmarkReport {
         generated_at_utc: Utc::now().to_rfc3339(),
@@ -366,9 +481,10 @@ mod tests {
     fn core_benchmark_suites_execute_and_pass() {
         let rep = run_core_benchmarks();
         assert_eq!(rep.status, "PASS");
-        assert_eq!(rep.suites.len(), 5);
+        assert_eq!(rep.suites.len(), 6);
         let md = render_markdown_report(&rep);
         assert!(md.contains("WB-AR"));
+        assert!(md.contains("WB-AR-INTELLIGENCE"));
         assert!(md.contains("WB-AUDIO-LIVE"));
         assert!(md.contains("WB-AUDIO-NOISE-WER"));
     }
