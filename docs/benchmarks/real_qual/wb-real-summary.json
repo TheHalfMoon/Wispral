@@ -1,0 +1,828 @@
+{
+  "schema_version": "wispral.wb_real_summary.v1",
+  "generated_at_utc": "2026-12-02T03:47:59Z",
+  "evidence_policy": "AGENTS.md §3 — MEASURED_LOCAL_HARDWARE vs RELEASE_GATE_TARGET (NOT_MEASURED)",
+  "repositories": {
+    "wispral": {
+      "repo": "TheHalfMoon/Wispral",
+      "license": "Apache-2.0",
+      "baseline_main_sha": "c4977ad6557974b84ce047d45453916ae6157790",
+      "role": "Wispral Core, Wispral Connect, Klaint, Omalla, Governance"
+    },
+    "wisprside": {
+      "repo": "TheHalfMoon/wisprside",
+      "license": "MIT",
+      "qualified_main_sha": "b51e8fb8603f4e2f2c1bf1ecc5838549d8f7ad73",
+      "role": "WisprSide Desktop Voice Productivity Application"
+    },
+    "wisprstudio": {
+      "repo": "TheHalfMoon/wisprstudio",
+      "license": "AGPL-3.0-only",
+      "qualified_main_sha": "24fab8404fd0771305eeac73737bc8732df9b07b",
+      "role": "WisprStudio Isolated Audio & Voice Production Application"
+    }
+  },
+  "license_isolation": {
+    "wispral_license": "Apache-2.0",
+    "wisprside_license": "MIT",
+    "wisprstudio_license": "AGPL-3.0-only",
+    "cross_license_code_copied": false,
+    "isolation_note": "TheHalfMoon/Wispral (Apache-2.0) reads only qualification JSON metrics and git metadata from TheHalfMoon/wisprside (MIT) and TheHalfMoon/wisprstudio (AGPL-3.0-only)."
+  },
+  "source_artifacts": {
+    "core": {
+      "repo": "TheHalfMoon/Wispral",
+      "relpath": "docs/benchmarks/real_qual/core-real-qualification.json",
+      "sha256": "9ef91b02b2d023319a3fc516626c6262ad613f9a3f6134ed945614623d8339c3",
+      "generated_at_utc": "2026-12-01T19:59:58.390238+00:00"
+    },
+    "klaint": {
+      "repo": "TheHalfMoon/Wispral",
+      "relpath": "docs/benchmarks/real_qual/klaint-real-qualification.json",
+      "sha256": "d584f33f61fe694a4d22aed6001a35a35068e0c6d94d3612db99fae8fc4b5004",
+      "generated_at_utc": "2026-12-01T20:54:54.870147+00:00"
+    },
+    "omalla": {
+      "repo": "TheHalfMoon/Wispral",
+      "relpath": "docs/benchmarks/real_qual/omalla-real-qualification.json",
+      "sha256": "10a15a352261de7ba7ff09d53a711549281170ab6bcd47829e6f396160325311",
+      "generated_at_utc": "2026-12-01T22:19:50.292474+00:00"
+    },
+    "wisprside": {
+      "repo": "TheHalfMoon/wisprside",
+      "relpath": "docs/benchmarks/real_qual/wisprside-real-qualification.json",
+      "sha256": "302d8812d756f2736cb4b613cb01dec6e46c572775bcd5208c7cb0afdcb5a460",
+      "generated_at_utc": "2026-12-02T01:23:24Z"
+    },
+    "wisprstudio": {
+      "repo": "TheHalfMoon/wisprstudio",
+      "relpath": "docs/benchmarks/real_qual/wisprstudio-real-qualification.json",
+      "sha256": "50626d09105ce9f24f089b58206a994f57fc6f20716d410d33d09719fe6927b6",
+      "generated_at_utc": "2026-12-02T02:48:43Z"
+    }
+  },
+  "pillars": {
+    "wispral_core": {
+      "pillar": "Wispral Core & Connect",
+      "generated_at_utc": "2026-12-01T19:59:58.390238+00:00",
+      "evidence_class": "MEASURED_LOCAL_HARDWARE",
+      "host_environment": {
+        "os": "Windows-11-10.0.26300-SP0",
+        "arch": "AMD64",
+        "cpu_count_logical": 12,
+        "total_ram_gb": 15.73,
+        "binary_size_bytes": 1751552
+      },
+      "cli_startup_and_doctor": {
+        "cold_doctor_ms": 329.78,
+        "warm_doctor_p50_ms": 38.88,
+        "warm_doctor_p95_ms": 42.84,
+        "status": "healthy",
+        "detected_engine_flags": {
+          "faster_whisper_python_env": true,
+          "ffmpeg": true,
+          "piper": true,
+          "whisper_cli": false
+        }
+      },
+      "core_benchmark_report": {
+        "status": "PASS",
+        "wall_ms": 260.09,
+        "suites": [
+          {
+            "suite_id": "WB-AR",
+            "cases_passed": 6,
+            "cases_total": 6,
+            "cold_us": 349,
+            "warm_p50_us": 83,
+            "warm_p95_us": 119
+          },
+          {
+            "suite_id": "WB-CONTRACTS-CRYPTO",
+            "cases_passed": 4,
+            "cases_total": 4,
+            "cold_us": 669,
+            "warm_p50_us": 459,
+            "warm_p95_us": 506
+          },
+          {
+            "suite_id": "WB-SECURITY-RESOURCE",
+            "cases_passed": 5,
+            "cases_total": 5,
+            "cold_us": 11452,
+            "warm_p50_us": 9879,
+            "warm_p95_us": 11463
+          },
+          {
+            "suite_id": "WB-AUDIO-LIVE",
+            "cases_passed": 5,
+            "cases_total": 5,
+            "cold_us": 3016,
+            "warm_p50_us": 1950,
+            "warm_p95_us": 3297
+          },
+          {
+            "suite_id": "WB-AUDIO-NOISE-WER",
+            "cases_passed": 4,
+            "cases_total": 4,
+            "cold_us": 1187,
+            "warm_p50_us": 2322,
+            "warm_p95_us": 3093
+          }
+        ]
+      },
+      "piper_neural_tts": {
+        "voices": [
+          "en_US-lessac-medium",
+          "ar_JO-kareem-medium"
+        ],
+        "utterance_count": 6,
+        "rtfs": [
+          0.7034,
+          0.8816,
+          0.5645,
+          0.6075,
+          0.5353,
+          0.8
+        ],
+        "peak_rss_mb_max": 318.44
+      },
+      "cli_neural_stt_roundtrip": [
+        {
+          "clip_id": "piper-en-01",
+          "model": "faster-whisper-tiny",
+          "wer": 0.0909,
+          "cer": 0.069,
+          "cold_cli_wall_ms": 5530.31,
+          "peak_rss_mb": 226.72,
+          "fits_t0_1536mb_lease_cap": true
+        },
+        {
+          "clip_id": "piper-ar-msa-01",
+          "model": "faster-whisper-base",
+          "wer": 0.3333,
+          "cer": 0.0222,
+          "cold_cli_wall_ms": 3465.12,
+          "peak_rss_mb": 297.75,
+          "fits_t0_1536mb_lease_cap": true
+        }
+      ],
+      "faster_whisper_cpu_qualification": {
+        "faster-whisper-tiny": {
+          "runtime": "ctranslate2-cpu-int8",
+          "cold_load_ms": 498.3,
+          "peak_rss_mb": 153.15,
+          "fits_t0_1536mb_lease_cap": true,
+          "warm_p50_latency_ms": 471.84,
+          "warm_p95_latency_ms": 654.31,
+          "streaming_partial_probe": {
+            "clip_id": "en-human-01",
+            "window_s": 1.5,
+            "partial_latency_ms": 410.23,
+            "partial_text": "Mr. Quilter is the..."
+          },
+          "summary_by_evidence_and_language": {
+            "REAL_HUMAN_PUBLIC_CLIP:en": {
+              "count": 4,
+              "mean_wer": 0.1154,
+              "mean_cer": 0.0591,
+              "mean_rtf": 0.069,
+              "p50_latency_ms": 489.69,
+              "p95_latency_ms": 547.44
+            },
+            "REAL_HUMAN_PUBLIC_CLIP:ar": {
+              "count": 4,
+              "mean_wer": 0.6118,
+              "mean_cer": 0.2122,
+              "mean_rtf": 0.0513,
+              "p50_latency_ms": 604.58,
+              "p95_latency_ms": 654.31
+            },
+            "LOCAL_NEURAL_TTS_ROUNDTRIP:en": {
+              "count": 2,
+              "mean_wer": 0.101,
+              "mean_cer": 0.0462,
+              "mean_rtf": 0.1043,
+              "p50_latency_ms": 403.59,
+              "p95_latency_ms": 403.59
+            },
+            "LOCAL_NEURAL_TTS_ROUNDTRIP:ar": {
+              "count": 4,
+              "mean_wer": 0.6549,
+              "mean_cer": 0.2192,
+              "mean_rtf": 0.0761,
+              "p50_latency_ms": 451.61,
+              "p95_latency_ms": 492.86
+            },
+            "OS_SAPI_SPEECH_CLIP:en": {
+              "count": 2,
+              "mean_wer": 0.3977,
+              "mean_cer": 0.2426,
+              "mean_rtf": 0.0898,
+              "p50_latency_ms": 430.66,
+              "p95_latency_ms": 430.66
+            },
+            "LOCAL_NOISY_FIXTURE:en": {
+              "count": 2,
+              "mean_wer": 0.1363,
+              "mean_cer": 0.0776,
+              "mean_rtf": 0.0861,
+              "p50_latency_ms": 424.99,
+              "p95_latency_ms": 424.99
+            },
+            "LOCAL_NOISY_FIXTURE:ar": {
+              "count": 2,
+              "mean_wer": 0.5555,
+              "mean_cer": 0.2445,
+              "mean_rtf": 0.0686,
+              "p50_latency_ms": 471.84,
+              "p95_latency_ms": 471.84
+            }
+          }
+        },
+        "faster-whisper-base": {
+          "runtime": "ctranslate2-cpu-int8",
+          "cold_load_ms": 674.26,
+          "peak_rss_mb": 197.81,
+          "fits_t0_1536mb_lease_cap": true,
+          "warm_p50_latency_ms": 817.74,
+          "warm_p95_latency_ms": 1057.15,
+          "streaming_partial_probe": {
+            "clip_id": "en-human-01",
+            "window_s": 1.5,
+            "partial_latency_ms": 722.58,
+            "partial_text": "Mr. Quilter is the..."
+          },
+          "summary_by_evidence_and_language": {
+            "REAL_HUMAN_PUBLIC_CLIP:en": {
+              "count": 4,
+              "mean_wer": 0.0958,
+              "mean_cer": 0.0671,
+              "mean_rtf": 0.1128,
+              "p50_latency_ms": 817.74,
+              "p95_latency_ms": 860.81
+            },
+            "REAL_HUMAN_PUBLIC_CLIP:ar": {
+              "count": 4,
+              "mean_wer": 0.3889,
+              "mean_cer": 0.1057,
+              "mean_rtf": 0.0833,
+              "p50_latency_ms": 1014.87,
+              "p95_latency_ms": 1057.15
+            },
+            "LOCAL_NEURAL_TTS_ROUNDTRIP:en": {
+              "count": 2,
+              "mean_wer": 0.0454,
+              "mean_cer": 0.0345,
+              "mean_rtf": 0.1972,
+              "p50_latency_ms": 776.7,
+              "p95_latency_ms": 776.7
+            },
+            "LOCAL_NEURAL_TTS_ROUNDTRIP:ar": {
+              "count": 4,
+              "mean_wer": 0.4083,
+              "mean_cer": 0.0889,
+              "mean_rtf": 0.1313,
+              "p50_latency_ms": 823.46,
+              "p95_latency_ms": 831.46
+            },
+            "OS_SAPI_SPEECH_CLIP:en": {
+              "count": 2,
+              "mean_wer": 0.2273,
+              "mean_cer": 0.1949,
+              "mean_rtf": 0.1608,
+              "p50_latency_ms": 771.74,
+              "p95_latency_ms": 771.74
+            },
+            "LOCAL_NOISY_FIXTURE:en": {
+              "count": 2,
+              "mean_wer": 0.0909,
+              "mean_cer": 0.069,
+              "mean_rtf": 0.1505,
+              "p50_latency_ms": 740.84,
+              "p95_latency_ms": 740.84
+            },
+            "LOCAL_NOISY_FIXTURE:ar": {
+              "count": 2,
+              "mean_wer": 0.2777,
+              "mean_cer": 0.0333,
+              "mean_rtf": 0.1235,
+              "p50_latency_ms": 835.04,
+              "p95_latency_ms": 835.04
+            }
+          }
+        }
+      },
+      "mcp_stdio_neural_roundtrip": {
+        "tools_count": 6,
+        "session_wall_ms": 5209.38,
+        "peak_rss_mb": 227.88,
+        "tts_model_id": "piper:en_US-lessac-medium",
+        "stt_model_id": "faster-whisper:faster-whisper-tiny:int8",
+        "wer": 0.2857,
+        "cer": 0.1282
+      },
+      "evidence_boundaries": {
+        "real_human_public_clips": {
+          "count": 8,
+          "sources": [
+            "google/fleurs (cc-by-4.0)",
+            "hf-internal-testing/librispeech_asr_dummy (CC-BY-4.0)"
+          ]
+        },
+        "frozen_000b2_corpus": "RELEASE_GATE_TARGET (FROZEN — NOT EXECUTED)",
+        "human_mos_panel": "RELEASE_GATE_TARGET (NOT_MEASURED)"
+      }
+    },
+    "wisprside": {
+      "pillar": "WisprSide",
+      "license": "MIT",
+      "generated_at_utc": "2026-12-02T01:23:24Z",
+      "evidence_class": "MEASURED_LOCAL_HARDWARE",
+      "environment": {
+        "os": "nt",
+        "binary_target": "handy.exe (portable mode + dynamic backends)",
+        "staged_runtime_dlls": 13,
+        "registered_compute_devices": [
+          {
+            "index": 0,
+            "kind": "vulkan",
+            "name": "Intel(R) UHD Graphics",
+            "vram": "8052MB"
+          },
+          {
+            "index": 1,
+            "kind": "cpu",
+            "name": "13th Gen Intel(R) Core(TM) i5-13420H",
+            "vram": "16105MB"
+          }
+        ],
+        "discovered_asr_model": {
+          "id": "ggml-tiny",
+          "filename": "ggml-tiny.bin",
+          "size_mb": 74,
+          "is_custom": true
+        }
+      },
+      "native_transcribe_cpp_summary": {
+        "total_clips": 10,
+        "en_human_mean_wer": 0.1007,
+        "ar_eg_fleurs_mean_wer": 0.6146,
+        "ar_eg_fleurs_mean_cer": 0.2134,
+        "median_warm_ms": 8189.5,
+        "p95_warm_ms": 11356.0,
+        "median_rtf": 1.317,
+        "max_peak_tree_rss_mb": 203.67,
+        "note": "ggml-tiny.bin is the compact baseline weight for CPU qualification; dialectal FLEURS ar_eg WER is reported unvarnished alongside stronger EN accuracy."
+      },
+      "backend_comparison": {
+        "clip_id": "en-human-01",
+        "cpu": {
+          "bound_backend": "CPU",
+          "load_ms": 528,
+          "warm_best_ms": 8092,
+          "rtf": 0.724,
+          "peak_tree_rss_mb": 201.77
+        },
+        "vulkan": {
+          "bound_backend": "Vulkan0",
+          "load_ms": 442,
+          "best_ms": 541,
+          "rtf": 10.823,
+          "peak_tree_rss_mb": 222.22
+        }
+      },
+      "rust_and_wasapi_qualification": {
+        "cargo_test_lib_passed": 346,
+        "cargo_test_lib_failed": 0,
+        "cargo_test_lib_ignored": 18,
+        "wasapi_and_permissions": {
+          "input_device_count": 1,
+          "input_enumeration_ok": true,
+          "mic_permission": "allowed",
+          "output_device_count": 1,
+          "output_enumeration_ok": true,
+          "supported": true
+        }
+      },
+      "frontend_and_playwright_qualification": {
+        "check_translations_ok": true,
+        "check_model_languages_ok": true,
+        "check_catalog_ok": true,
+        "test_keyboard_ok": true,
+        "lint_ok": true,
+        "build_ok": true,
+        "test_playwright": {
+          "ok": true,
+          "duration_ms": 59558.9,
+          "passed_tests": 5
+        }
+      },
+      "not_measured_or_release_gates": {
+        "live_human_room_mic_dictation_panel": {
+          "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+          "reason": "Human acoustic room-microphone dictation accuracy requires a live human speaker cohort across real noisy environments."
+        },
+        "live_cross_app_desktop_typing_study": {
+          "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+          "reason": "End-to-end daily-driver keystroke injection across external GUI desktop windows requires an interactive human desktop session; target-binding refusal matrix & Playwright journeys are verified automatically instead."
+        }
+      }
+    },
+    "wisprstudio": {
+      "pillar": "WisprStudio",
+      "license": "AGPL-3.0-only",
+      "generated_at_utc": "2026-12-02T02:48:43Z",
+      "evidence_class": "MEASURED_LOCAL_HARDWARE",
+      "environment": {
+        "os": "nt",
+        "tts_engine": "PiperBackend (services.tts_backend)",
+        "tts_voices": [
+          "en_US-lessac-medium",
+          "ar_JO-kareem-medium"
+        ],
+        "asr_roundtrip_engine": "faster-whisper-base (int8 CPU)",
+        "browsers": "chromium headless"
+      },
+      "neural_tts_and_intelligibility_qualification": {
+        "asr_load_ms": 1269.05,
+        "peak_rss_mb": 606.43,
+        "en_mean_wer": 0.1159,
+        "en_mean_cer": 0.033,
+        "ar_mean_wer": 0.1056,
+        "ar_mean_cer": 0.0262,
+        "clip_count": 8,
+        "evaluation_nature": "AUTOMATED_SUPPLEMENTARY_NOT_HUMAN_MOS"
+      },
+      "studio_production_pipeline_qualification": {
+        "watermark_qim_v1": {
+          "scheme": "wispral-qim-v1",
+          "clips_verified": 8,
+          "mean_watermark_snr_db": 56.09,
+          "watermark_snr_scope_note": "Measures QIM carrier residual vs unwatermarked speech only; NOT perceptual speech quality.",
+          "tamper_fail_closed_all": true
+        },
+        "consent_ledger_and_provenance": {
+          "ed25519_grant_epoch": 0,
+          "revoked_epoch": 1,
+          "mid_render_chunks_executed": 1,
+          "purged_embeddings": 1,
+          "event_count": 2,
+          "export_provenance_verified": true
+        },
+        "arabic_proclitic_lexicon": {
+          "ok": true,
+          "input": "والاستوديو يعمل بالمنصة محلياً والكتاب لا يتغير",
+          "output": "والسْتوديو يعمل بالمِنَصَّة محلياً والكتاب لا يتغير"
+        },
+        "smart_fit_multispeaker": {
+          "overlapping_segments_allowed": true,
+          "planned_segments": 3,
+          "total_duration_s": 15.2866
+        },
+        "anonymous_diarization": {
+          "clusters": [
+            "SPEAKER_00",
+            "SPEAKER_01"
+          ],
+          "identity_verified": false
+        },
+        "atomic_project_store": {
+          "crash_recovery_from_bak": true,
+          "undo_redo_verified": true
+        }
+      },
+      "ui_packaging_and_ci_qualification": {
+        "validate_store_foundation_ok": true,
+        "locale_check": {
+          "ok": true,
+          "duration_ms": 4128.85,
+          "locales": 22,
+          "keys": 1923
+        },
+        "ci_store_packaging_node_tests": {
+          "ok": true,
+          "duration_ms": 1004.23,
+          "passed": 11,
+          "skipped_squashfs_tools": 2
+        },
+        "distribution_identity_and_installer_tests_ok": true,
+        "electron_build_ok": true,
+        "web_build_ok": true,
+        "playwright_chromium_ui": {
+          "ok": true,
+          "backend_mode": "live_fastapi_uvicorn_127_0_0_1",
+          "title": "WisprStudio",
+          "routes_verified": 11,
+          "viewports": [
+            "1440x900",
+            "640x720"
+          ],
+          "page_errors": 0,
+          "server_5xx": 0,
+          "console_errors": 0,
+          "duration_ms": 53004.02
+        },
+        "python_ci_cross_platform_suites": {
+          "ok": true,
+          "suites_run": 10,
+          "passed": 186,
+          "skipped": 0,
+          "duration_ms": 180264.01,
+          "test_electron_transition_ubuntu_bash": "VERIFIED_ON_UBUNTU_CI"
+        }
+      },
+      "not_measured_or_release_gates": {
+        "human_mos_listening_evaluation": {
+          "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+          "reason": "Perceptual speech naturalness requires blinded human MOS listeners; automated faster-whisper WER/CER and DSP metrics are supplementary only."
+        },
+        "native_live_electron_gpu_installer_smoke": {
+          "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+          "reason": "Native signed MSI/Snap/MAS installer execution requires platform code-signing certs and native OS package runners; electron-vite build, build:web, store contracts, and Chromium UI passed locally."
+        }
+      }
+    },
+    "klaint": {
+      "pillar": "Klaint",
+      "generated_at_utc": "2026-12-01T20:54:54.870147+00:00",
+      "evidence_class": "MEASURED_LOCAL_HARDWARE_AND_SYNTHETIC_ERP",
+      "tau2_external_erp": {
+        "evaluator": "tau2-external-erp-db-state-sha256",
+        "simulator_model": "klaint-synthetic-persona@1.0.0",
+        "synthetic_disclosure": true,
+        "external_business_backend": "ExternalBusinessSystemServer(loopback-http+external-sqlite-wal)",
+        "total_scenarios": 36,
+        "passed_scenarios": 36,
+        "failed_scenarios": 0,
+        "all_passed": true,
+        "varieties_covered": [
+          "ar-EG",
+          "ar-Gulf",
+          "ar-Levantine",
+          "ar-MSA",
+          "ar-en-codeswitch",
+          "en"
+        ],
+        "metrics": {
+          "verified_resolution_rate": 1.0,
+          "incorrect_action_rate": 0.0,
+          "false_commitment_rate": 0.0,
+          "duplicate_mutation_rate": 0.0,
+          "escalation_accuracy": 1.0,
+          "cross_tenant_violation_count": 0,
+          "p50_turn_latency_ms": 61.84,
+          "p95_turn_latency_ms": 174.71
+        },
+        "production_csat": "RELEASE_GATE_TARGET (NOT_MEASURED — requires real customer interactions)"
+      },
+      "playwright_studio_widget": {
+        "all_ui_checks_passed": true,
+        "studio_why_panel_8_stages": true,
+        "studio_approval_executed": true,
+        "studio_audit_chain_valid": true,
+        "studio_ui_sim_11_of_11": true,
+        "zero_fabricated_csat": true,
+        "console_error_count": 0,
+        "negative_probe_expected_401_count": 1,
+        "page_error_count": 0
+      },
+      "limitations": [
+        "Simulation conversations use synthetic customer personas (`klaint-synthetic-persona@1.0.0`), not real end-user production transcripts.",
+        "Production CSAT remains `RELEASE_GATE_TARGET (NOT_MEASURED)` until real deployed customer survey responses are collected."
+      ]
+    },
+    "omalla": {
+      "pillar": "Omalla",
+      "generated_at_utc": "2026-12-01T22:19:50.292474+00:00",
+      "evidence_class": "MEASURED_LOCAL_HARDWARE",
+      "environment": {
+        "os": "Windows",
+        "architecture": "AMD64",
+        "node_runtime": "node-24",
+        "compute_backend": "cpu-only (zero-cost local inference)",
+        "stt_engine": "FasterWhisperStt (faster-whisper tiny int8 local_files_only=True)",
+        "tts_engine_en": "PiperTts (en_US-lessac-medium.onnx)",
+        "tts_engine_ar": "PiperTts (ar_JO-kareem-medium.onnx)",
+        "evaluator_asr": "faster-whisper base int8 + jiwer"
+      },
+      "voice_to_voice_ws": {
+        "en": {
+          "barge_in_halt_status": "observed_audio_halt",
+          "barge_in_halt_ms": 0.72,
+          "received_reply_frames": 197,
+          "deltas_ms": {
+            "bargeInHaltMs": 0.72,
+            "sttFinalMs": 2159.84,
+            "llmFirstTokenMs": 2.45,
+            "ttsFirstFrameFromSpeechEndMs": 4827.29
+          },
+          "tts_round_trip_wer": 0.1333,
+          "tts_round_trip_cer": 0.1096,
+          "clipped_samples": 0
+        },
+        "ar": {
+          "barge_in_halt_status": "observed_audio_halt",
+          "barge_in_halt_ms": 0.58,
+          "received_reply_frames": 454,
+          "deltas_ms": {
+            "bargeInHaltMs": 0.58,
+            "sttFinalMs": 1699.76,
+            "llmFirstTokenMs": 1.08,
+            "ttsFirstFrameFromSpeechEndMs": 4378.39
+          },
+          "tts_round_trip_wer": 0.1667,
+          "tts_round_trip_cer": 0.0299,
+          "clipped_samples": 0
+        }
+      },
+      "human_clip_ws_stt": [
+        {
+          "id": "en-human-01",
+          "language": "en",
+          "speech_duration_s": 5.855,
+          "wer": 0.0588,
+          "cer": 0.0449,
+          "deltas_ms": {
+            "bargeInHaltMs": 356.76,
+            "sttFinalMs": 2530.37,
+            "llmFirstTokenMs": 0.64,
+            "ttsFirstFrameFromSpeechEndMs": 4458.75
+          }
+        },
+        {
+          "id": "en-human-02",
+          "language": "en",
+          "speech_duration_s": 4.815,
+          "wer": 0.2727,
+          "cer": 0.0794,
+          "deltas_ms": {
+            "bargeInHaltMs": 360.67,
+            "sttFinalMs": 416.61,
+            "llmFirstTokenMs": 0.39,
+            "ttsFirstFrameFromSpeechEndMs": 3101.64
+          }
+        },
+        {
+          "id": "ar-eg-fleurs-01",
+          "language": "ar",
+          "speech_duration_s": 8.16,
+          "wer": 0.7333,
+          "cer": 0.2424,
+          "deltas_ms": {
+            "bargeInHaltMs": 365.01,
+            "sttFinalMs": 511.91,
+            "llmFirstTokenMs": 0.67,
+            "ttsFirstFrameFromSpeechEndMs": 4371.07
+          }
+        },
+        {
+          "id": "ar-eg-fleurs-04",
+          "language": "ar",
+          "speech_duration_s": 10.7,
+          "wer": 0.7222,
+          "cer": 0.1404,
+          "deltas_ms": {
+            "bargeInHaltMs": 358.04,
+            "sttFinalMs": 4116.85,
+            "llmFirstTokenMs": 0.97,
+            "ttsFirstFrameFromSpeechEndMs": 6672.76
+          }
+        }
+      ],
+      "webrtc_srtp": {
+        "stunAuthenticated": true,
+        "srtpEnabled": true,
+        "iceState": "connected",
+        "firstAudioFrameMs": 2065.83,
+        "srtpFramesReceived": 6,
+        "controlTurnTelemetryCount": 0
+      },
+      "sip_srtp_loopback": {
+        "registerStatusCode": 200,
+        "sentMulawFrames": 25,
+        "echoedSrtpFrames": 25,
+        "stackReceivedFrames": 25,
+        "dtmfDeduped": [
+          "5",
+          "#"
+        ],
+        "roundTripMs": 34.84,
+        "transport": "udp-srtp-aes_cm_128_hmac_sha1_80"
+      },
+      "concurrency_12_sessions": {
+        "totalSessions": 12,
+        "wsCount": 4,
+        "webrtcCount": 4,
+        "sipSrtpCount": 4,
+        "wallTimeMs": 92.29,
+        "wsP50Ms": 84.27,
+        "wsP95Ms": 90.27,
+        "observedAudioHaltCount": 4,
+        "postCloseActiveWs": 0,
+        "postCloseActiveWebRtc": 0
+      },
+      "network_impairment_sweep": {
+        "loss_rates": [
+          0.02,
+          0.05,
+          0.1
+        ],
+        "received_counts": [
+          237,
+          232,
+          221
+        ],
+        "plc_counts": [
+          3,
+          7,
+          19
+        ]
+      },
+      "studio_ui_chromium": {
+        "all_8_views_rendered": true,
+        "views_count": 8,
+        "rtl_toggle_ok": true,
+        "visible_interactive_controls_verified": 17,
+        "dead_controls": 0,
+        "console_error_count": 0,
+        "page_error_count": 0,
+        "http_error_count": 0
+      },
+      "sdks_verified": {
+        "typescript_live": {
+          "ok": true,
+          "healthOk": true,
+          "agentCount": 3,
+          "simulatedCallTurns": 3
+        },
+        "python_live_smoke": {
+          "ok": true
+        },
+        "rust_fmt_clippy_test": {
+          "ok": true,
+          "unit_tests_passed": 5
+        }
+      },
+      "not_measured_or_release_gates": {
+        "live_paid_pstn_carriers": {
+          "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+          "reason": "Zero-cost constraint: no paid Twilio/Telnyx/Vonage/PSTN trunks provisioned."
+        },
+        "human_mos_listening_study": {
+          "status": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+          "reason": "Requires human listening panel; automated intelligibility (WER/CER) + acoustic RMS/clipping checks reported only as supplementary evidence."
+        }
+      }
+    }
+  },
+  "competitive_capability_matrix": [
+    {
+      "pillar": "WisprSide",
+      "category_targets": [
+        "Wispr Flow",
+        "Superwhisper",
+        "VoiceInk",
+        "Handy"
+      ],
+      "verified_local_capabilities": "Local offline native C++/Vulkan0+CPU ASR (0.1007 EN WER; 10.823x real-time Vulkan0 speedup on en-human-01), WASAPI capture (1 in/1 out), session-bound UIA + clipboard paste, 6 writing modes, Arabic proclitic lexicon, Terminal auto_submit=false guard, 346 Rust lib tests, 5 Playwright UI E2E checks",
+      "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/binary runs performed)"
+    },
+    {
+      "pillar": "WisprStudio",
+      "category_targets": [
+        "Commercial Voice & Dubbing Studios"
+      ],
+      "verified_local_capabilities": "AGPL-3.0-only self-hosted Piper TTS EN (0.1159 WER / 0.033 CER) & AR (0.1056 WER / 0.0262 CER), wispral-qim-v1 watermarking (56.09 dB carrier SNR), Ed25519 hash-chained 4-point consent ledger & instant epoch revocation, 22 locales, 11 Chromium routes (0 errors)",
+      "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/MOS runs performed)"
+    },
+    {
+      "pillar": "Klaint",
+      "category_targets": [
+        "Decagon",
+        "Parloa",
+        "Lorikeet"
+      ],
+      "verified_local_capabilities": "Out-of-process Ed25519 klaint-broker, commitment output gate, external SQLite WAL ERP state verification: 36/36 tau2 scenarios PASS across 6 EN/AR varieties (verified_resolution_rate=1.0, incorrect_action_rate=0.0, false_commitment_rate=0.0, cross_tenant_violation_count=0), Studio+Widget RTL UI passed (0 fabricated CSAT)",
+      "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/production CX runs performed)"
+    },
+    {
+      "pillar": "Omalla",
+      "category_targets": [
+        "Vapi",
+        "Programmable Voice-Agent Platforms"
+      ],
+      "verified_local_capabilities": "MIT/Apache-2.0 self-hosted V2V WebSocket (EN 0.72 ms / AR 0.58 ms T2 barge-in halt), WebRTC ICE-lite/STUN/SRTP (2065.83 ms first frame), 127.0.0.1 SIP/SRTP loopback (34.84 ms RTT, udp-srtp-aes_cm_128_hmac_sha1_80), 12 mixed sessions (92.29 ms), 2%/5%/10% PLC sweep, TS + Py + Rust SDKs, 8 Studio views (0 errors)",
+      "head_to_head_external_benchmark": "RELEASE_GATE_TARGET (NOT_MEASURED — no external competitor API/paid PSTN trunk runs performed)"
+    }
+  ],
+  "not_measured_release_gates": {
+    "frozen_000b2_corpus": "RELEASE_GATE_TARGET (FROZEN — NOT EXECUTED)",
+    "human_mos_listening_evaluation": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+    "live_paid_pstn_carriers": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+    "production_csat": "RELEASE_GATE_TARGET (NOT_MEASURED — requires real customer interactions)",
+    "live_human_room_mic_dictation_panel": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+    "live_cross_app_desktop_typing_study": "RELEASE_GATE_TARGET (NOT_MEASURED)",
+    "external_competitor_head_to_head_runs": "RELEASE_GATE_TARGET (NOT_MEASURED — zero external commercial API or competitor binary runs performed)"
+  }
+}
